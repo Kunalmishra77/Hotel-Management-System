@@ -1,0 +1,116 @@
+/**
+ * Transfer on the check-in day (client, 7 Dec 2026 — Satyam Sahay BK-QBJJQOH1):
+ * the guest arrived at one property in the morning and is moved to another the
+ * same day. Zero nights were spent at the origin, so the SAME booking moves —
+ * same code, same folio, the advance stays, and the stay is re-billed once at the
+ * destination (no second booking, no second bill). A blank rate keeps the rate.
+ */
+import { vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { createPrismaClient } from "@/lib/db/client";
+import type { SessionClaims } from "@/lib/auth/claims";
+
+const authMock = vi.hoisted(() => ({ current: null as SessionClaims | null }));
+vi.mock("@/lib/auth", () => ({
+  requireUser: async () => {
+    if (!authMock.current) throw new Error("no test user set");
+    return authMock.current;
+  },
+}));
+vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
+
+import { PROP_A_ID, PROP_B_ID, GUEST_MEHTA_ID, USER_ADMIN_ID } from "../../prisma/seed/fixtures";
+import { resetRoomsA } from "../../prisma/seed/01-property";
+import { assembleClaims } from "@/lib/auth/claims";
+import { createReservation } from "@/features/reservations/actions";
+import { checkIn } from "@/features/reservations/lifecycle-actions";
+import { transferToProperty } from "@/features/reservations/transfer-actions";
+import { searchAvailability } from "@/features/reservations/availability-action";
+import { recordPayment } from "@/features/billing/payment-actions";
+import { getFolio } from "@/features/billing/queries";
+
+const prisma = createPrismaClient();
+const created: string[] = [];
+
+async function actAs(userId: string): Promise<SessionClaims> {
+  const c = await assembleClaims(prisma, userId);
+  if (!c) throw new Error("no claims");
+  authMock.current = c;
+  return c;
+}
+const day = (offset: number) =>
+  new Date(Date.now() + offset * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
+afterEach(async () => {
+  if (created.length) {
+    const rooms = await prisma.roomAllocation.findMany({ where: { reservationId: { in: created } }, select: { roomId: true } });
+    await prisma.roomAllocation.deleteMany({ where: { reservationId: { in: created } } });
+    await prisma.reservation.updateMany({ where: { id: { in: created } }, data: { status: "CHECKED_OUT" } });
+    await prisma.room.updateMany({ where: { id: { in: rooms.map((r) => r.roomId) } }, data: { status: "VACANT" } });
+    created.length = 0;
+  }
+  await resetRoomsA(prisma);
+});
+// The minimal seed has no rooms at property B — give the test its own.
+const ROOM_B_ID = "room_wwf_transfer_test";
+beforeAll(async () => {
+  const cat = await prisma.roomCategory.upsert({
+    where: { propertyId_name: { propertyId: PROP_B_ID, name: "Transfer test" } },
+    update: {}, create: { propertyId: PROP_B_ID, name: "Transfer test", baseRatePaise: 350_000, gstBps: 500 },
+  });
+  await prisma.room.upsert({
+    where: { id: ROOM_B_ID }, update: { status: "VACANT", isActive: true },
+    create: { id: ROOM_B_ID, propertyId: PROP_B_ID, categoryId: cat.id, number: "TT-1" },
+  });
+});
+afterAll(async () => {
+  await prisma.room.updateMany({ where: { id: ROOM_B_ID }, data: { isActive: false, status: "VACANT" } });
+  await prisma.$disconnect();
+});
+
+describe("transfer to another property on the check-in day", () => {
+  it("moves the same booking + folio, keeps the advance and the rate, bills the stay once at the destination", async () => {
+    await actAs(USER_ADMIN_ID);
+    const [checkInDate, checkOutDate] = [day(0), day(2)];
+    const freeA = await searchAvailability({ propertyId: PROP_A_ID, checkInDate, checkOutDate });
+    if (!freeA.ok || !freeA.data.rooms[0]) throw new Error("no free room at A for the test");
+    const roomA = freeA.data.rooms[0];
+    const roomB = { id: ROOM_B_ID };
+
+    const res = await createReservation({
+      propertyId: PROP_A_ID, guestId: GUEST_MEHTA_ID, source: "DIRECT", adults: 1, children: 0,
+      checkInDate, checkOutDate, ratePaise: 247_619, roomIds: [roomA.id],
+    });
+    if (!res.ok) throw new Error(res.error.message);
+    created.push(res.data.id);
+    const { id: folioId } = await prisma.folio.findFirstOrThrow({ where: { reservationId: res.data.id }, select: { id: true } });
+    expect((await recordPayment({ folioId, tenders: [{ mode: "UPI", amountPaise: 110_000 }] })).ok).toBe(true);
+    const ci = await checkIn({ reservationId: res.data.id });
+    if (!ci.ok) throw new Error(ci.error.message);
+
+    // Rate left blank → the current rate is kept.
+    const t = await transferToProperty({
+      reservationId: res.data.id, toPropertyId: PROP_B_ID, toRoomId: roomB.id,
+      transferDate: checkInDate, newCheckOutDate: checkOutDate, gstMode: "inclusive",
+    });
+    if (!t.ok) throw new Error(t.error.message);
+    expect(t.data.newId).toBe(res.data.id); // no second booking
+
+    const r = await prisma.reservation.findUniqueOrThrow({
+      where: { id: res.data.id },
+      select: { propertyId: true, status: true, ratePaise: true, allocations: { select: { roomId: true } } },
+    });
+    expect(r).toMatchObject({ propertyId: PROP_B_ID, status: "IN_HOUSE", ratePaise: 247_619 });
+    expect(r.allocations.map((a) => a.roomId)).toEqual([roomB.id]);
+    expect(await prisma.reservation.count({ where: { transferredFromId: res.data.id } })).toBe(0);
+    expect((await prisma.room.findUniqueOrThrow({ where: { id: roomA.id } })).status).toBe("HOUSEKEEPING");
+    expect((await prisma.room.findUniqueOrThrow({ where: { id: roomB.id } })).status).toBe("OCCUPIED");
+
+    // Same folio, now at the destination: 2 nights billed once, the advance still on it.
+    const folio = await getFolio(await actAs(USER_ADMIN_ID), folioId);
+    expect((await prisma.folio.findUniqueOrThrow({ where: { id: folioId } })).propertyId).toBe(PROP_B_ID);
+    const nightTotal = 247_619 + 2 * 6_190; // ₹2,476.19 + 5% GST
+    expect(folio?.balancePaise).toBe(2 * nightTotal - 110_000);
+  });
+
+});

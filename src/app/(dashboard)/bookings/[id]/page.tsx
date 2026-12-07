@@ -327,7 +327,9 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
             <TransferPropertyCard
               reservationId={r.id}
               currentPropertyId={r.propertyId}
+              checkInDate={r.checkInDate.toISOString().slice(0, 10)}
               checkOutDate={r.checkOutDate.toISOString().slice(0, 10)}
+              currentRatePaise={billFolio?.billedRatePaise ?? r.ratePaise}
               properties={transferProperties}
             />
           ) : null}

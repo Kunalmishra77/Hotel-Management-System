@@ -41,6 +41,8 @@ import {
   withReservationContext,
 } from "./internal";
 import { transferPropertySchema, relocatePropertySchema } from "./schema";
+import { preTaxRatePaise } from "./domain/pricing";
+import { sameDayTransferTx } from "./same-day-transfer";
 
 export type TransferResult = { originId: string; newId: string; newCode: string };
 export type RelocateResult = { id: string; code: string; toPropertyId: string; toRoomId: string };
@@ -96,9 +98,11 @@ export async function transferToProperty(input: unknown): Promise<Result<Transfe
 
     const transferDate = data.transferDate;
     const newCheckOut = data.newCheckOutDate;
-    if (dateKey(transferDate) <= dateKey(r.checkInDate)) {
-      throw new DomainError(ErrorCode.VALIDATION_FAILED, "Transfer date must be after check-in.", {
-        publicMessage: "The transfer date must be after the guest's original check-in.",
+    // Transfer ON the check-in day is allowed (guest arrived in the morning and is
+    // moved the same day) — that is a same-booking move, handled below.
+    if (dateKey(transferDate) < dateKey(r.checkInDate)) {
+      throw new DomainError(ErrorCode.VALIDATION_FAILED, "Transfer date before check-in.", {
+        publicMessage: "The transfer date can't be before the guest's check-in.",
       });
     }
     if (dateKey(newCheckOut) <= dateKey(transferDate)) {
@@ -135,6 +139,30 @@ export async function transferToProperty(input: unknown): Promise<Result<Transfe
 
     const toProp = await client.property.findFirst({ where: { id: data.toPropertyId }, select: { state: true, timezone: true } });
     if (!toProp) throw new NotFoundError("Destination property not found.");
+
+    const ratePaise = data.ratePaise === undefined ? r.ratePaise : preTaxRatePaise(data.ratePaise, data.gstMode);
+    if (ratePaise <= 0 && r.ratePaise > 0) {
+      throw new DomainError(ErrorCode.VALIDATION_FAILED, "Rate required.", { publicMessage: "Enter the rate per night, or leave it blank to keep the current rate." });
+    }
+
+    // Zero nights stayed at the origin → move the SAME booking + folio (one bill).
+    if (dateKey(transferDate) === dateKey(r.checkInDate)) {
+      const fromRoomId = tailAllocations(r.allocations, r.checkOutDate)[0]?.roomId ?? r.allocations[0]!.roomId;
+      await withReservationContext(user, () =>
+        bookingAttempt(() =>
+          client.$transaction(
+            (tx) => sameDayTransferTx(tx as unknown as Parameters<typeof sameDayTransferTx>[0], {
+              reservationId: r.id, code: r.code, fromPropertyId: r.propertyId, fromRoomId, folioId: r.folio?.id ?? null,
+              checkInDate: r.checkInDate, toPropertyId: data.toPropertyId, toPropertyState: toProp.state, toRoomId: data.toRoomId,
+              newCheckOut, nights: computeNights(r.checkInDate, newCheckOut, toProp.timezone),
+              ratePaise, previousRatePaise: r.ratePaise, userId: user.userId,
+            }),
+            { isolationLevel: "Serializable", maxWait: 10_000, timeout: 15_000 },
+          ),
+        ),
+      );
+      return { originId: r.id, newId: r.id, newCode: r.code };
+    }
 
     const nightsA = computeNights(r.checkInDate, transferDate, r.property.timezone);
     const nightsB = computeNights(transferDate, newCheckOut, toProp.timezone);
@@ -215,7 +243,7 @@ export async function transferToProperty(input: unknown): Promise<Result<Transfe
                     propertyId: data.toPropertyId, code: generateReservationCode(), guestId: r.guestId,
                     status: "IN_HOUSE", source: r.source, checkInDate: transferDate, checkOutDate: newCheckOut,
                     checkInAt: new Date(), nights: nightsB, adults: r.adults, children: r.children,
-                    ratePaise: data.ratePaise, transferredFromId: r.id,
+                    ratePaise, transferredFromId: r.id,
                   },
                   select: { id: true, code: true },
                 });
@@ -239,10 +267,10 @@ export async function transferToProperty(input: unknown): Promise<Result<Transfe
             // missing nights as ad-hoc "1 day stay more" charges.) Leaving early
             // reverses the unused nights through the normal check-out path.
             const folioBId = await ensureFolio(tx as never, { reservationId: created.id, propertyId: data.toPropertyId });
-            if (data.ratePaise > 0) {
+            if (ratePaise > 0) {
               await postRoomChargesTx(tx as unknown as BillingBulkTx, nightDates(transferDate, newCheckOut).map((bd) => ({
                 folioId: folioBId, propertyId: data.toPropertyId, propertyState: toProp.state,
-                ratePaise: data.ratePaise, businessDate: bd, postedById: user.userId,
+                ratePaise, businessDate: bd, postedById: user.userId,
               })));
             }
 

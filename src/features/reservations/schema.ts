@@ -355,7 +355,10 @@ export const transferPropertySchema = z.object({
   toRoomId: z.string().min(1),
   transferDate: dateInput,
   newCheckOutDate: dateInput,
-  ratePaise: z.number().int().min(0),
+  // Blank = keep the booking's current (pre-tax) rate (client 7 Dec 2026: "same
+  // amount should be the option"). A typed rate is GST-inclusive or add-on per gstMode.
+  ratePaise: z.number().int().min(0).optional(),
+  gstMode: z.enum(["inclusive", "exclusive"]).default("exclusive"),
 });
 export type TransferPropertyInput = z.infer<typeof transferPropertySchema>;
 
