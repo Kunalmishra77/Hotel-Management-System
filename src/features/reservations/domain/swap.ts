@@ -8,8 +8,9 @@
  *    B's dates — across properties too.
  *  - A already in-house: A moves into B's unit FROM TODAY (the nights already
  *    stayed stay in the old room), B gets A's unit for B's dates. Same property
- *    only — an in-house guest's bill already carries this property's charges, so
- *    a move to another property is a Transfer.
+ *    only once a night has been stayed (the bill then carries this property's
+ *    nights — use Transfer); ON the check-in day A may swap across properties
+ *    and the whole booking + bill moves.
  */
 export type SwapSide = {
   id: string;
@@ -40,7 +41,9 @@ export function swapProblem(a: SwapSide, b: SwapSide, today: Date): string | nul
   const aInHouse = a.status === "IN_HOUSE";
   if (!aInHouse && !NOT_ARRIVED.has(a.status)) return `${a.code} is ${a.status.toLowerCase().replace("_", " ")} — it can't swap rooms.`;
   if (aInHouse) {
-    if (a.propertyId !== b.propertyId) return `${a.code} is already checked in — an in-house guest swaps within the same property. To move them to another property, use Transfer to another property.`;
+    // Across properties only on the check-in day: no night has been spent here yet,
+    // so the whole booking + bill can move (client, 7 Dec 2026 — Satyam ↔ Neil Kevin).
+    if (a.propertyId !== b.propertyId && a.checkInDate.getTime() !== today.getTime()) return `${a.code} has already stayed a night here — after the check-in day an in-house guest swaps within the same property. To move them to another property, use Transfer to another property.`;
     if (a.checkOutDate.getTime() <= today.getTime()) return `${a.code} has no nights left — extend the stay first.`;
   }
 

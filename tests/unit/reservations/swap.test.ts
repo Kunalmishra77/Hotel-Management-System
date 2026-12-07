@@ -30,6 +30,10 @@ describe("swapProblem — in-house guest A", () => {
     const done = side({ status: "IN_HOUSE", checkInDate: d("2027-01-08"), checkOutDate: d("2027-01-11") });
     expect(swapProblem(done, side({ id: "b", code: "BK-B", rooms: ["r9"] }))).toMatch(/no nights left/);
   });
+  it("on the check-in day an in-house guest MAY swap across properties (no night stayed yet — client, 7 Dec 2026)", () => {
+    const a = side({ status: "IN_HOUSE", chargesPosted: true, checkInDate: TODAY, checkOutDate: d("2027-01-16") });
+    expect(swapProblem(a, side({ id: "b", code: "BK-B", rooms: ["r9"], propertyId: "p2", checkInDate: TODAY, checkOutDate: d("2027-01-13") }))).toBeNull();
+  });
 });
 
 describe("swapProblem", () => {

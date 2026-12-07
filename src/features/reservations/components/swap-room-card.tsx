@@ -84,7 +84,7 @@ export function SwapRoomCard({
       <CardContent className="space-y-3">
         <p className="text-sm text-muted-foreground">
           {inHouse
-            ? <>Guest already staying wants the room another guest is booked into (that guest hasn&apos;t checked in)? Swap them — they move <b>from today</b>; nights already stayed stay on the old room. Same property, like for like ({unit(roomCount)} ↔ {unit(roomCount)}). Rates and bill don&apos;t change.</>
+            ? <>Guest already staying wants the room another guest is booked into (that guest hasn&apos;t checked in)? Swap them — they move <b>from today</b>; nights already stayed stay on the old room. Same property (on the check-in day any property — the booking and bill move with the guest), like for like ({unit(roomCount)} ↔ {unit(roomCount)}). Rates and bill don&apos;t change.</>
             : <>Guest wants the room another guest is booked into (that guest hasn&apos;t checked in)? Swap them — any property, like for like ({unit(roomCount)} ↔ {unit(roomCount)}). Each guest keeps their own dates and rate.</>}
         </p>
         <p className="text-xs text-muted-foreground" data-testid="swap-free-room-hint">

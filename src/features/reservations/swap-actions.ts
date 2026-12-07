@@ -70,7 +70,11 @@ export async function swapRooms(input: unknown): Promise<Result<SwapResult>> {
     if (problem) throw new DomainError(ErrorCode.VALIDATION_FAILED, problem, { publicMessage: problem });
 
     const aInHouse = a.status === "IN_HOUSE";
-    const crossProperty = a.propertyId !== b.propertyId; // never for an in-house A (refused above)
+    // For an in-house A only on its check-in day (swapProblem): then A has stayed no
+    // night yet, so `aFrom` = check-in, its whole unit is released and the booking +
+    // folio move to B's property — the room nights already posted are the same rate
+    // and the same state (place of supply), so the bill just changes property.
+    const crossProperty = a.propertyId !== b.propertyId;
     // What each side gives up: an in-house guest gives up the room(s) they're in now.
     const aUnit = aInHouse ? currentUnit(a) : a.allocations;
     const bUnit = b.allocations;
@@ -115,6 +119,16 @@ export async function swapRooms(input: unknown): Promise<Result<SwapResult>> {
               });
               if (n.count !== 1) throw new DomainError(ErrorCode.CONFLICT, `${r.code} changed meanwhile — try again.`, { publicMessage: `${r.code} changed meanwhile — try again.` });
               if (crossProperty && r.folio) await tx.folio.updateMany({ where: { id: r.folio.id }, data: { propertyId: other.propertyId } });
+              if (crossProperty) {
+                // Satellite rows property-scoped screens look up (registration card, Form C, …).
+                const follow = { where: { reservationId: r.id }, data: { propertyId: other.propertyId } };
+                await tx.cForm.updateMany(follow);
+                await tx.registrationCard.updateMany(follow);
+                await tx.reservationGuest.updateMany(follow);
+                await tx.stayExtension.updateMany(follow);
+                await tx.guestRequest.updateMany(follow);
+                await tx.addOnRequest.updateMany(follow);
+              }
             }
             for (const x of bUnit) {
               await tx.roomAllocation.create({ data: { propertyId: b.propertyId, reservationId: a.id, roomId: x.roomId, startDate: aFrom, endDate: a.checkOutDate } });
@@ -126,11 +140,11 @@ export async function swapRooms(input: unknown): Promise<Result<SwapResult>> {
             // An in-house guest physically moves: the room they leave needs cleaning,
             // the room they enter is occupied.
             if (aInHouse) {
-              const moves: [string[], "HOUSEKEEPING" | "OCCUPIED"][] = [[aUnit.map((x) => x.roomId), "HOUSEKEEPING"], [bUnit.map((x) => x.roomId), "OCCUPIED"]];
-              for (const [ids, to] of moves) {
+              const moves: [string[], "HOUSEKEEPING" | "OCCUPIED", string][] = [[aUnit.map((x) => x.roomId), "HOUSEKEEPING", a.propertyId], [bUnit.map((x) => x.roomId), "OCCUPIED", b.propertyId]];
+              for (const [ids, to, propertyId] of moves) {
                 await tx.room.updateMany({ where: { id: { in: ids } }, data: { status: to } });
                 for (const roomId of ids) {
-                  await emitEvent(tx, { type: "RoomStatusChanged", aggregateId: roomId, propertyId: a.propertyId, payload: { to, reason: "room-swap", reservationId: a.id } });
+                  await emitEvent(tx, { type: "RoomStatusChanged", aggregateId: roomId, propertyId, payload: { to, reason: "room-swap", reservationId: a.id } });
                 }
               }
             }
@@ -181,16 +195,18 @@ export async function swapCandidates(reservationId: string): Promise<Result<Swap
     const client = reservationDb(user);
     const self = await client.reservation.findFirst({
       where: { id: reservationId },
-      select: { propertyId: true, status: true, checkOutDate: true, allocations: { select: { startDate: true, endDate: true } } },
+      select: { propertyId: true, status: true, checkInDate: true, checkOutDate: true, allocations: { select: { startDate: true, endDate: true } } },
     });
     if (!self) throw new NotFoundError("Booking not found.");
     authorize(user, "reservation:modify", self.propertyId);
     const today = localToday();
-    // An in-house guest swaps their CURRENT unit, within their own property.
+    // An in-house guest swaps their CURRENT unit, within their own property — except
+    // on the check-in day, when any property works (see swapProblem).
     const inHouse = self.status === "IN_HOUSE";
+    const sameProperty = inHouse && self.checkInDate.getTime() !== today.getTime();
     const unitSize = inHouse ? currentUnit(self).length : self.allocations.length;
     const rows = await client.reservation.findMany({
-      where: { id: { not: reservationId }, status: { in: ["CONFIRMED", "ENQUIRY"] }, checkOutDate: { gt: today }, ...(inHouse ? { propertyId: self.propertyId } : {}) },
+      where: { id: { not: reservationId }, status: { in: ["CONFIRMED", "ENQUIRY"] }, checkOutDate: { gt: today }, ...(sameProperty ? { propertyId: self.propertyId } : {}) },
       select: {
         id: true, code: true, status: true, source: true, checkInDate: true, checkOutDate: true, nights: true, adults: true,
         guest: { select: { fullName: true, mobile: true } }, property: { select: { name: true } },
