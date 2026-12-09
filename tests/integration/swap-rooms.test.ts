@@ -91,13 +91,13 @@ describe("swapRooms", () => {
     expect(await roomsOf(b)).toEqual([ROOM_101_ID]);
   });
 
-  it("refuses when the other guest is in-house", async () => {
+  it("refuses an in-house other guest at ANOTHER property (their bill would split — Transfer instead)", async () => {
     const a = await book({ guestId: GUEST_RAVI_ID, roomIds: [ROOM_101_ID], checkInDate: "2027-12-01", checkOutDate: "2027-12-03" });
-    const b = await book({ guestId: GUEST_MEHTA_ID, roomIds: [ROOM_201_ID], checkInDate: "2027-12-01", checkOutDate: "2027-12-03" });
+    const b = await book({ propertyId: PROP_B_ID, guestId: GUEST_MEHTA_ID, roomIds: [B_ROOM], checkInDate: "2027-12-01", checkOutDate: "2027-12-03" });
     expect((await checkIn({ reservationId: b })).ok).toBe(true);
     const res = await swapRooms({ reservationId: a, otherReservationId: b });
     expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error.message).toMatch(/in-house/);
+    if (!res.ok) expect(res.error.message).toMatch(/same property/);
     expect(await roomsOf(a)).toEqual([ROOM_101_ID]); // nothing changed
   });
 

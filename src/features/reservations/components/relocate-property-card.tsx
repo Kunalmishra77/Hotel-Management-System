@@ -4,7 +4,8 @@
  * Relocate a NOT-YET-ARRIVED booking to another property (03). The guest booked
  * this property but, on arrival (or before), wants a different one — since they
  * never stayed here, the whole booking simply MOVES: same dates, same guest, a new
- * room at the destination (optionally a new rate). Any advance already taken moves
+ * room at the destination. The rate stays the booked rate (e.g. the MMT rate) unless
+ * staff type a new one — client 9 Dec 2026, same rule as Extend. Any advance already taken moves
  * with the folio. Reception then checks the guest in normally at the new property.
  */
 import { useState, useTransition } from "react";
@@ -18,9 +19,11 @@ import { formatDayMonth } from "@/lib/utils";
 import { searchAvailability } from "../availability-action";
 import { relocateBeforeCheckIn } from "../transfer-actions";
 import type { AvailableRoom } from "../availability";
+import { roomGstBps } from "@/lib/constants/gst";
 
 const rupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN")}`;
 const toPaise = (r: number) => Math.round(r * 100);
+const withGst = (p: number) => p + 2 * Math.round((p * roomGstBps(p)) / 20_000);
 
 export function RelocatePropertyCard({
   reservationId,
@@ -28,6 +31,7 @@ export function RelocatePropertyCard({
   checkInDate,
   checkOutDate,
   nights,
+  currentRatePaise,
   properties,
 }: {
   reservationId: string;
@@ -35,6 +39,8 @@ export function RelocatePropertyCard({
   checkInDate: string; // ISO yyyy-mm-dd (unchanged by the move)
   checkOutDate: string; // ISO yyyy-mm-dd
   nights: number;
+  /** The booking's agreed pre-tax rate — kept unless staff type a new one. */
+  currentRatePaise: number;
   properties: { id: string; name: string }[];
 }) {
   const router = useRouter();
@@ -42,7 +48,8 @@ export function RelocatePropertyCard({
   const [toPropertyId, setToPropertyId] = useState(others[0]?.id ?? "");
   const [rooms, setRooms] = useState<AvailableRoom[] | null>(null);
   const [toRoomId, setToRoomId] = useState("");
-  const [rate, setRate] = useState(0);
+  const [rate, setRate] = useState(""); // blank = keep the booked rate
+  const [gstMode, setGstMode] = useState<"inclusive" | "exclusive">("inclusive");
   const [searching, startSearch] = useTransition();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -58,10 +65,8 @@ export function RelocatePropertyCard({
     });
   };
 
-  const pickRoom = (r: AvailableRoom) => {
-    setToRoomId(r.id);
-    setRate(r.baseRatePaise / 100);
-  };
+  // Picking a room never changes the rate — the booking keeps its agreed rate.
+  const pickRoom = (r: AvailableRoom) => setToRoomId(r.id);
 
   const submit = () => {
     setError(null);
@@ -70,7 +75,8 @@ export function RelocatePropertyCard({
         reservationId,
         toPropertyId,
         toRoomId,
-        ratePaise: rate > 0 ? toPaise(rate) : undefined,
+        ratePaise: rate.trim() === "" ? undefined : toPaise(Number(rate)),
+        gstMode,
       });
       if (!res.ok) {
         setError(res.error.message);
@@ -161,13 +167,22 @@ export function RelocatePropertyCard({
                 type="number"
                 inputMode="decimal"
                 step="0.01"
+                min="0"
                 value={rate}
-                onChange={(e) => setRate(Number(e.target.value))}
-                className="w-40"
+                onChange={(e) => setRate(e.target.value)}
+                placeholder={`same as now (${rupees(withGst(currentRatePaise))})`}
+                className="w-56"
                 data-testid="relocate-rate"
               />
+              <div className="flex gap-4 text-sm">
+                <label className="flex items-center gap-1.5"><input type="radio" checked={gstMode === "inclusive"} onChange={() => setGstMode("inclusive")} /> Rate includes GST</label>
+                <label className="flex items-center gap-1.5"><input type="radio" checked={gstMode === "exclusive"} onChange={() => setGstMode("exclusive")} /> Add GST on top</label>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Leave blank to keep the booked rate: {rupees(currentRatePaise)} + GST = {rupees(withGst(currentRatePaise))}/night.
+              </p>
             </div>
-            <Button type="button" disabled={pending || rate <= 0} onClick={submit} data-testid="relocate-submit">
+            <Button type="button" disabled={pending || (rate.trim() !== "" && Number(rate) <= 0)} onClick={submit} data-testid="relocate-submit">
               {pending ? "Moving…" : "Move booking here"}
             </Button>
           </div>

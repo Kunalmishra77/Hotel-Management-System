@@ -373,7 +373,9 @@ export const relocatePropertySchema = z.object({
   reservationId: z.string().min(1),
   toPropertyId: z.string().min(1),
   toRoomId: z.string().min(1),
+  /** Blank = keep the booked rate (client, 9 Dec 2026). Typed = new rate, read per gstMode. */
   ratePaise: z.number().int().min(0).optional(),
+  gstMode: z.enum(["inclusive", "exclusive"]).default("exclusive"),
 });
 export type RelocatePropertyInput = z.infer<typeof relocatePropertySchema>;
 

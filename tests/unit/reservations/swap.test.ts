@@ -1,4 +1,4 @@
-/** Room swap rules — like for like, B not in-house, no split stay, no charges. */
+/** Room swap rules — like for like, an in-house B only in the same property, no split stay, no charges. */
 import { describe, expect, it } from "vitest";
 import { swapProblem as rawSwapProblem, type SwapSide } from "@/features/reservations/domain/swap";
 
@@ -41,8 +41,13 @@ describe("swapProblem", () => {
     expect(swapProblem(side({ rooms: ["gf1"] }), side({ id: "b", code: "BK-B", rooms: ["3f2"], propertyId: "p2", checkInDate: d("2027-01-11"), checkOutDate: d("2027-01-15") }))).toBeNull();
     expect(swapProblem(side({ rooms: ["r1", "r2"] }), side({ id: "b", code: "BK-B", rooms: ["r3", "r4"] }))).toBeNull();
   });
-  it("refuses when the OTHER guest is in-house", () => {
-    expect(swapProblem(side({}), side({ id: "b", code: "BK-B", status: "IN_HOUSE", rooms: ["r9"] }))).toMatch(/in-house/);
+  it("the OTHER guest may be in-house (they agreed to shift — client, 9 Dec 2026), same property only", () => {
+    const bIn = side({ id: "b", code: "BK-B", status: "IN_HOUSE", chargesPosted: true, rooms: ["r9"] });
+    expect(swapProblem(side({}), bIn)).toBeNull();
+    expect(swapProblem(side({ status: "IN_HOUSE", chargesPosted: true }), bIn)).toBeNull();
+    expect(swapProblem(side({}), { ...bIn, propertyId: "p2" })).toMatch(/same property/);
+    const gone = side({ id: "b", code: "BK-B", status: "IN_HOUSE", checkInDate: d("2027-01-08"), checkOutDate: d("2027-01-11"), rooms: ["r9"] });
+    expect(swapProblem(side({}), gone)).toMatch(/no nights left/);
   });
   it("refuses unlike units (single ↔ 2 BHK)", () => {
     expect(swapProblem(side({ rooms: ["r1"] }), side({ id: "b", code: "BK-B", rooms: ["r3", "r4"] }))).toMatch(/like for like/);

@@ -2,14 +2,15 @@
 
 /**
  * Swap rooms between two bookings (client, 3–4 Nov 2026). Guest A takes the
- * room(s) Guest B is booked into, and B — who must not be in-house — gets A's
- * room(s). Like for like: single room ↔ single room, 2 BHK ↔ 2 BHK (same number
+ * room(s) Guest B is booked into, and B gets A's room(s). Like for like: single room ↔ single room, 2 BHK ↔ 2 BHK (same number
  * of rooms; the whole unit moves). Each guest keeps their own dates and rate.
  *  - A not checked in: works across properties — each booking (and its folio,
  *    with any advance) then belongs to the other property.
  *  - A already in-house: A moves into B's unit FROM TODAY (the nights already
  *    stayed stay in the old room; old room → cleaning, new room → occupied), B gets
  *    A's unit for B's dates. Same property only (another property = Transfer).
+ *  - B in-house too (client, 9 Dec 2026 — the staying guest agreed to shift):
+ *    B also moves FROM TODAY; same property only. Rates and bills are unchanged.
  *
  * One SERIALIZABLE transaction: units are released, every new room is re-checked
  * free for its new guest's dates (allocations + blocks), and the `room_no_overlap`
@@ -70,6 +71,7 @@ export async function swapRooms(input: unknown): Promise<Result<SwapResult>> {
     if (problem) throw new DomainError(ErrorCode.VALIDATION_FAILED, problem, { publicMessage: problem });
 
     const aInHouse = a.status === "IN_HOUSE";
+    const bInHouse = b.status === "IN_HOUSE";
     // For an in-house A only on its check-in day (swapProblem): then A has stayed no
     // night yet, so `aFrom` = check-in, its whole unit is released and the booking +
     // folio move to B's property — the room nights already posted are the same rate
@@ -77,28 +79,31 @@ export async function swapRooms(input: unknown): Promise<Result<SwapResult>> {
     const crossProperty = a.propertyId !== b.propertyId;
     // What each side gives up: an in-house guest gives up the room(s) they're in now.
     const aUnit = aInHouse ? currentUnit(a) : a.allocations;
-    const bUnit = b.allocations;
+    const bUnit = bInHouse ? currentUnit(b) : b.allocations;
     // An in-house guest moves from today; the nights already stayed stay in the old room.
     const aFrom = aInHouse ? new Date(Math.max(today.getTime(), a.checkInDate.getTime())) : a.checkInDate;
+    const bFrom = bInHouse ? new Date(Math.max(today.getTime(), b.checkInDate.getTime())) : b.checkInDate;
     const label = (u: typeof bUnit) => u.map((x) => x.room.number).join(" + ");
 
     const result = await withReservationContext(user, () =>
       bookingAttempt(() =>
         client.$transaction(
           async (tx) => {
-            // Release B's unit; A's unit is released from `aFrom` (kept for nights already stayed).
-            await tx.roomAllocation.deleteMany({ where: { id: { in: bUnit.map((x) => x.id) } } });
-            for (const x of aUnit) {
-              if (aInHouse && x.startDate.getTime() < aFrom.getTime()) {
-                await tx.roomAllocation.updateMany({ where: { id: x.id }, data: { endDate: aFrom } });
-              } else {
-                await tx.roomAllocation.deleteMany({ where: { id: x.id } });
+            // Each unit is released from its guest's move date (an in-house guest keeps
+            // the nights already stayed in the old room).
+            for (const [unit, from, inHouse] of [[aUnit, aFrom, aInHouse], [bUnit, bFrom, bInHouse]] as const) {
+              for (const x of unit) {
+                if (inHouse && x.startDate.getTime() < from.getTime()) {
+                  await tx.roomAllocation.updateMany({ where: { id: x.id }, data: { endDate: from } });
+                } else {
+                  await tx.roomAllocation.deleteMany({ where: { id: x.id } });
+                }
               }
             }
             // Every new room must be free for its new guest's (remaining) dates.
             const checks = [
               { guest: a, unit: bUnit, prop: b.propertyId, from: aFrom, to: a.checkOutDate },
-              { guest: b, unit: aUnit, prop: a.propertyId, from: b.checkInDate, to: b.checkOutDate },
+              { guest: b, unit: aUnit, prop: a.propertyId, from: bFrom, to: b.checkOutDate },
             ];
             for (const c of checks) {
               const free = await freeRoomIdsFor(tx as unknown as RoomFinder, c.prop, c.unit.map((x) => x.roomId), c.from, c.to);
@@ -134,13 +139,21 @@ export async function swapRooms(input: unknown): Promise<Result<SwapResult>> {
               await tx.roomAllocation.create({ data: { propertyId: b.propertyId, reservationId: a.id, roomId: x.roomId, startDate: aFrom, endDate: a.checkOutDate } });
             }
             for (const x of aUnit) {
-              await tx.roomAllocation.create({ data: { propertyId: a.propertyId, reservationId: b.id, roomId: x.roomId, startDate: b.checkInDate, endDate: b.checkOutDate } });
+              await tx.roomAllocation.create({ data: { propertyId: a.propertyId, reservationId: b.id, roomId: x.roomId, startDate: bFrom, endDate: b.checkOutDate } });
             }
 
             // An in-house guest physically moves: the room they leave needs cleaning,
-            // the room they enter is occupied.
-            if (aInHouse) {
-              const moves: [string[], "HOUSEKEEPING" | "OCCUPIED", string][] = [[aUnit.map((x) => x.roomId), "HOUSEKEEPING", a.propertyId], [bUnit.map((x) => x.roomId), "OCCUPIED", b.propertyId]];
+            // the room they enter is occupied (when both are in-house, both rooms
+            // stay occupied — each guest moves straight into the other's room).
+            const occupied = new Map<string, string>();
+            const cleaning = new Map<string, string>();
+            if (aInHouse) { bUnit.forEach((x) => occupied.set(x.roomId, b.propertyId)); aUnit.forEach((x) => cleaning.set(x.roomId, a.propertyId)); }
+            if (bInHouse) { aUnit.forEach((x) => occupied.set(x.roomId, a.propertyId)); bUnit.forEach((x) => cleaning.set(x.roomId, b.propertyId)); }
+            for (const id of occupied.keys()) cleaning.delete(id);
+            if (occupied.size || cleaning.size) {
+              const group = (m: Map<string, string>, to: "HOUSEKEEPING" | "OCCUPIED"): [string[], "HOUSEKEEPING" | "OCCUPIED", string][] =>
+                [...new Set(m.values())].map((pid) => [[...m].filter(([, p]) => p === pid).map(([id]) => id), to, pid]);
+              const moves = [...group(cleaning, "HOUSEKEEPING"), ...group(occupied, "OCCUPIED")];
               for (const [ids, to, propertyId] of moves) {
                 await tx.room.updateMany({ where: { id: { in: ids } }, data: { status: to } });
                 for (const roomId of ids) {
@@ -151,7 +164,7 @@ export async function swapRooms(input: unknown): Promise<Result<SwapResult>> {
 
             const sides = [
               { r: a, other: b, from: aUnit, to: bUnit, extra: aInHouse ? { inHouseFrom: ymd(aFrom) } : {} },
-              { r: b, other: a, from: bUnit, to: aUnit, extra: {} },
+              { r: b, other: a, from: bUnit, to: aUnit, extra: bInHouse ? { inHouseFrom: ymd(bFrom) } : {} },
             ];
             for (const s of sides) {
               await emitEvent(tx, { type: "ReservationModified", aggregateId: s.r.id, propertyId: s.other.propertyId, payload: { swappedWith: s.other.id, fromRooms: label(s.from), toRooms: label(s.to), ...(crossProperty ? { fromPropertyId: s.r.propertyId } : {}), ...s.extra } });
@@ -206,7 +219,14 @@ export async function swapCandidates(reservationId: string): Promise<Result<Swap
     const sameProperty = inHouse && self.checkInDate.getTime() !== today.getTime();
     const unitSize = inHouse ? currentUnit(self).length : self.allocations.length;
     const rows = await client.reservation.findMany({
-      where: { id: { not: reservationId }, status: { in: ["CONFIRMED", "ENQUIRY"] }, checkOutDate: { gt: today }, ...(sameProperty ? { propertyId: self.propertyId } : {}) },
+      where: {
+        id: { not: reservationId }, checkOutDate: { gt: today },
+        OR: [
+          { status: { in: ["CONFIRMED", "ENQUIRY"] }, ...(sameProperty ? { propertyId: self.propertyId } : {}) },
+          // A guest already staying here who agreed to shift (client, 9 Dec 2026).
+          { status: "IN_HOUSE", propertyId: self.propertyId },
+        ],
+      },
       select: {
         id: true, code: true, status: true, source: true, checkInDate: true, checkOutDate: true, nights: true, adults: true,
         guest: { select: { fullName: true, mobile: true } }, property: { select: { name: true } },
@@ -216,12 +236,14 @@ export async function swapCandidates(reservationId: string): Promise<Result<Swap
       orderBy: { checkInDate: "asc" },
       take: 400,
     });
+    const unitOf = (r: (typeof rows)[number]) => (r.status === "IN_HOUSE" ? currentUnit(r) : r.allocations);
     return rows
-      .filter((r) => r.allocations.length === unitSize && !(r.folio && r.folio.lines.length > 0))
-      .filter((r) => r.allocations.every((x) => x.startDate.getTime() === r.checkInDate.getTime() && x.endDate.getTime() === r.checkOutDate.getTime()))
+      .filter((r) => unitOf(r).length === unitSize)
+      .filter((r) => r.status === "IN_HOUSE" || !(r.folio && r.folio.lines.length > 0))
+      .filter((r) => r.status === "IN_HOUSE" || r.allocations.every((x) => x.startDate.getTime() === r.checkInDate.getTime() && x.endDate.getTime() === r.checkOutDate.getTime()))
       .map((r) => ({
         id: r.id, code: r.code, guestName: r.guest.fullName, maskedMobile: maskMobile(decryptOptional(r.guest.mobile)), status: r.status, source: r.source,
-        propertyName: r.property.name, rooms: r.allocations.map((x) => x.room.number).join(" + "), roomCount: r.allocations.length,
+        propertyName: r.property.name, rooms: unitOf(r).map((x) => x.room.number).join(" + "), roomCount: unitOf(r).length,
         checkIn: ymd(r.checkInDate), checkOut: ymd(r.checkOutDate), nights: r.nights, adults: r.adults,
       }));
   });

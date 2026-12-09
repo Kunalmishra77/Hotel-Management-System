@@ -341,6 +341,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
               checkInDate={r.checkInDate.toISOString().slice(0, 10)}
               checkOutDate={r.checkOutDate.toISOString().slice(0, 10)}
               nights={r.nights}
+              currentRatePaise={r.ratePaise}
               properties={otherProperties}
             />
           ) : null}

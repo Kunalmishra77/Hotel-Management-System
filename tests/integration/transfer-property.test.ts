@@ -141,4 +141,46 @@ describe("transfer to another property on the check-in day", () => {
     expect(rb.allocations.map((x) => x.roomId)).toEqual([roomA.id]);
     expect((await prisma.room.findUniqueOrThrow({ where: { id: ROOM_B_ID } })).status).toBe("OCCUPIED");
   });
+
+  it("relocate before check-in keeps the booked rate when no new rate is typed (client, 9 Dec 2026)", async () => {
+    await actAs(USER_ADMIN_ID);
+    const [ci, co] = [day(1), day(3)];
+    const freeA = await searchAvailability({ propertyId: PROP_A_ID, checkInDate: ci, checkOutDate: co });
+    if (!freeA.ok || !freeA.data.rooms[0]) throw new Error("no free room at A for the test");
+    const res = await createReservation({ propertyId: PROP_A_ID, guestId: GUEST_MEHTA_ID, source: "MAKEMYTRIP", adults: 1, children: 0, checkInDate: ci, checkOutDate: co, ratePaise: 245_621, roomIds: [freeA.data.rooms[0].id] });
+    if (!res.ok) throw new Error(res.error.message);
+    created.push(res.data.id);
+    const { relocateBeforeCheckIn } = await import("@/features/reservations/transfer-actions");
+    const m = await relocateBeforeCheckIn({ reservationId: res.data.id, toPropertyId: PROP_B_ID, toRoomId: ROOM_B_ID });
+    if (!m.ok) throw new Error(m.error.message);
+    const r = await prisma.reservation.findUniqueOrThrow({ where: { id: res.data.id }, select: { propertyId: true, ratePaise: true } });
+    expect(r).toEqual({ propertyId: PROP_B_ID, ratePaise: 245_621 });
+  });
+
+  it("swaps two IN-HOUSE guests in the same property from today — rooms swap, rates + bills unchanged", async () => {
+    await actAs(USER_ADMIN_ID);
+    const [ci, co] = [day(0), day(2)];
+    const freeA = await searchAvailability({ propertyId: PROP_A_ID, checkInDate: ci, checkOutDate: co });
+    if (!freeA.ok || (freeA.data.rooms.length ?? 0) < 2) throw new Error("need two free rooms at A");
+    const [r1, r2] = freeA.data.rooms;
+    const mk = async (roomId: string, ratePaise: number) => {
+      const x = await createReservation({ propertyId: PROP_A_ID, guestId: GUEST_MEHTA_ID, source: "DIRECT", adults: 1, children: 0, checkInDate: ci, checkOutDate: co, ratePaise, roomIds: [roomId] });
+      if (!x.ok) throw new Error(x.error.message);
+      created.push(x.data.id);
+      const c = await checkIn({ reservationId: x.data.id });
+      if (!c.ok) throw new Error(c.error.message);
+      return x.data.id;
+    };
+    const a = await mk(r1!.id, 200_000);
+    const b = await mk(r2!.id, 300_000);
+    const res = await swapRooms({ reservationId: a, otherReservationId: b });
+    if (!res.ok) throw new Error(res.error.message);
+    const rooms = async (id: string) => (await prisma.roomAllocation.findMany({ where: { reservationId: id, endDate: new Date(`${co}T00:00:00Z`) }, select: { roomId: true } })).map((x) => x.roomId);
+    expect(await rooms(a)).toEqual([r2!.id]);
+    expect(await rooms(b)).toEqual([r1!.id]);
+    const rates = await prisma.reservation.findMany({ where: { id: { in: [a, b] } }, select: { id: true, ratePaise: true, status: true } });
+    expect(rates.find((x) => x.id === a)).toMatchObject({ ratePaise: 200_000, status: "IN_HOUSE" });
+    expect(rates.find((x) => x.id === b)).toMatchObject({ ratePaise: 300_000, status: "IN_HOUSE" });
+    for (const id of [r1!.id, r2!.id]) expect((await prisma.room.findUniqueOrThrow({ where: { id } })).status).toBe("OCCUPIED");
+  });
 });

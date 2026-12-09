@@ -351,7 +351,7 @@ export async function relocateBeforeCheckIn(input: unknown): Promise<Result<Relo
     const toProp = await client.property.findFirst({ where: { id: data.toPropertyId }, select: { id: true } });
     if (!toProp) throw new NotFoundError("Destination property not found.");
     const originRoomId = r.allocations[0]?.roomId ?? null;
-    const newRatePaise = data.ratePaise ?? r.ratePaise;
+    const newRatePaise = data.ratePaise === undefined ? r.ratePaise : preTaxRatePaise(data.ratePaise, data.gstMode);
 
     return withReservationContext(user, () =>
       bookingAttempt(() =>

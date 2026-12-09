@@ -84,8 +84,8 @@ export function SwapRoomCard({
       <CardContent className="space-y-3">
         <p className="text-sm text-muted-foreground">
           {inHouse
-            ? <>Guest already staying wants the room another guest is booked into (that guest hasn&apos;t checked in)? Swap them — they move <b>from today</b>; nights already stayed stay on the old room. Same property (on the check-in day any property — the booking and bill move with the guest), like for like ({unit(roomCount)} ↔ {unit(roomCount)}). Rates and bill don&apos;t change.</>
-            : <>Guest wants the room another guest is booked into (that guest hasn&apos;t checked in)? Swap them — any property, like for like ({unit(roomCount)} ↔ {unit(roomCount)}). Each guest keeps their own dates and rate.</>}
+            ? <>Guest already staying wants another guest&apos;s room — a booking still to arrive, or a guest staying here who agreed to shift? Swap them — they move <b>from today</b>; nights already stayed stay on the old room. Same property (on the check-in day an upcoming booking at any property — the booking and bill move with the guest), like for like ({unit(roomCount)} ↔ {unit(roomCount)}). Rates and bills don&apos;t change.</>
+            : <>Guest wants the room another guest is booked into? Swap them — an upcoming booking at any property, or a guest already staying here who agreed to shift (they move from today). Like for like ({unit(roomCount)} ↔ {unit(roomCount)}). Each guest keeps their own dates and rate.</>}
         </p>
         <p className="text-xs text-muted-foreground" data-testid="swap-free-room-hint">
           Room is <b>free</b> (no guest booked)? No swap needed — use <b>Move to another room</b> (same property) or <b>Check in at a different property</b> below.
@@ -97,7 +97,7 @@ export function SwapRoomCard({
           <div className="space-y-3">
             <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search guest, mobile, booking code, room or property…" aria-label="Search bookings" data-testid="swap-search" />
             {list === null && !error ? <p className="text-sm text-muted-foreground">Loading bookings…</p> : null}
-            {list && shown.length === 0 ? <p className="text-sm text-muted-foreground">No upcoming {unit(roomCount)} booking (not checked in) to swap with.</p> : null}
+            {list && shown.length === 0 ? <p className="text-sm text-muted-foreground">No {unit(roomCount)} booking to swap with.</p> : null}
             <ul className="max-h-72 divide-y overflow-y-auto rounded-md border text-sm" data-testid="swap-list">
               {shown.map((c) => (
                 <li key={c.id}>
@@ -113,7 +113,7 @@ export function SwapRoomCard({
                       <span className="font-medium">{c.rooms}</span>
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      {c.propertyName} · {dm(c.checkIn)} → {dm(c.checkOut)} ({c.nights} night{c.nights === 1 ? "" : "s"}) · {c.adults} adult{c.adults === 1 ? "" : "s"} · {BOOKING_SOURCE_LABEL[c.source] ?? c.source}{c.status === "ENQUIRY" ? " · hold" : ""}
+                      {c.propertyName} · {dm(c.checkIn)} → {dm(c.checkOut)} ({c.nights} night{c.nights === 1 ? "" : "s"}) · {c.adults} adult{c.adults === 1 ? "" : "s"} · {BOOKING_SOURCE_LABEL[c.source] ?? c.source}{c.status === "ENQUIRY" ? " · hold" : ""}{c.status === "IN_HOUSE" ? " · staying now (moves from today)" : ""}
                     </span>
                   </button>
                 </li>
