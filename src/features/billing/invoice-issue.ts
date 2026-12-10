@@ -11,7 +11,7 @@ import type { Prisma } from "@prisma/client";
 import { writeAudit } from "@/lib/audit";
 import { emitEvent } from "@/lib/events";
 import { DomainError, ErrorCode } from "@/lib/errors";
-import { assignParts, billParts, billPartLabel, type PartContext } from "./domain/bill-parts";
+import { assignParts, billParts, billPartLabel, SINGLE_BILL_OTA_SOURCES, type PartContext } from "./domain/bill-parts";
 import { decideNumberClaim, formatInvoiceNumber, type NumberHolder } from "./domain/invoice-number";
 
 type Tx = Prisma.TransactionClient;
@@ -43,7 +43,11 @@ export function billLines(folio: FolioForBill, requestedPart?: string | null, op
   const parts = billParts(folio.lines, folio.payments, ctx).filter((p) => p.lineIds.length > 0);
   let billPart: string;
   if (requestedPart) {
-    if (!parts.some((p) => p.part === requestedPart)) fail(`This stay has no ${billPartLabel(requestedPart)} charges to invoice.`);
+    if (!parts.some((p) => p.part === requestedPart)) {
+      // Booking.com was split into two bills before 10 Dec 2026; it is one bill now.
+      if (SINGLE_BILL_OTA_SOURCES.has(requestedPart)) fail(`${billPartLabel(requestedPart)} stays are one bill now — use "Correct bill" on this stay's Direct bill; it takes this bill in.`);
+      fail(`This stay has no ${billPartLabel(requestedPart)} charges to invoice.`);
+    }
     billPart = requestedPart;
   } else if (parts.length > 1) {
     if (opts.fallbackToDirect && parts.some((p) => p.part === "DIRECT")) billPart = "DIRECT";

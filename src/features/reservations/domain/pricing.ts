@@ -99,3 +99,19 @@ export function priceReservation(input: BillInput): BillPreview {
     },
   };
 }
+
+/**
+ * How to show a stored PRE-TAX nightly rate in the booking form so it re-bills the
+ * exact same amount (client, 10 Dec 2026: a returning guest gets their last
+ * stay's rate by default). Shown as the all-in figure ("Price includes GST") when
+ * that figure is whole rupees and backs out to the same pre-tax rate — the way
+ * reception typed it; otherwise the exact pre-tax rate with GST on top.
+ */
+export function rateEntryFor(preTaxPaise: number): { gstInclusive: boolean; enteredPaise: number } {
+  const bps = roomGstBps(preTaxPaise);
+  const grossPaise = preTaxPaise + 2 * Math.round((preTaxPaise * bps) / 20_000);
+  if (grossPaise % 100 === 0 && preTaxRatePaise(grossPaise, "inclusive") === preTaxPaise) {
+    return { gstInclusive: true, enteredPaise: grossPaise };
+  }
+  return { gstInclusive: false, enteredPaise: preTaxPaise };
+}

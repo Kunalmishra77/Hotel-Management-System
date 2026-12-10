@@ -13,7 +13,7 @@ import { resolveStorageAdapter } from "@/lib/storage";
 import { decryptOptional } from "@/lib/crypto/encryption";
 import { BOOKING_SOURCE_LABEL, PAYMENT_MODE_LABEL } from "@/lib/constants/company";
 import { renderInvoicePdf } from "./invoice-pdf";
-import { DIRECT_PART, OTA_SOURCES, assignParts, billParts, type PartContext } from "./domain/bill-parts";
+import { DIRECT_PART, partOfSource, assignParts, billParts, type PartContext } from "./domain/bill-parts";
 
 type PdfMeta = {
   number: string;
@@ -97,7 +97,7 @@ export async function attachInvoicePdf(invoiceId: string, folioId: string, meta:
     const assigned = assignParts(folio.lines, ctx);
     const partLines = part ? folio.lines.filter((l) => assigned.get(l.id) === part) : folio.lines;
     const ownSource = folio.reservation?.source ?? null;
-    const source = !part ? ownSource : part === DIRECT_PART ? (ownSource && !OTA_SOURCES.has(ownSource) ? ownSource : "DIRECT") : part;
+    const source = !part ? ownSource : part === DIRECT_PART ? (ownSource && partOfSource(ownSource) === DIRECT_PART ? ownSource : "DIRECT") : part;
     const partModes = part
       ? (billParts(folio.lines, folio.payments, ctx).find((b) => b.part === part)?.paymentModes ?? [])
       : folio.payments.filter((p) => !p.isRefund).map((p) => p.mode);

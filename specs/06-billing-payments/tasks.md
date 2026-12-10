@@ -63,3 +63,4 @@ The money core — highest test rigor. Test-first for ALL domain fns. Each ends 
 - [x] T-RV-5 Backfill script (dry-run → CONFIRM). (FR-RV-4)
 - [x] T-RV-6 Integration tests: revise keeps number, typed-number conflict, manual bill totals, superseded hidden. 
 - [ ] T-RV-7 (follow-up, 22-accounting-sync — not live yet) a revision must UPDATE the original voucher in Tally/Zoho (same number), not push a second one.
+- [x] T-SB-5 (FR-SB-4, client 10 Dec 2026) Booking.com billed as one bill with Direct (`SINGLE_BILL_OTA_SOURCES` in `domain/bill-parts.ts`); its online payments stay on that bill; a stale request for a Booking.com part explains the new rule. Tests: unit `bill-parts.test.ts` (Booking.com/Direct one bill; MMT/Goibibo/Agoda/Expedia/Airbnb room bill + one extras bill).

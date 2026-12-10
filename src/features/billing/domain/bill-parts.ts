@@ -24,9 +24,18 @@
  *  spills onto the DIRECT bill. So a fully paid stay shows ₹0 on every bill.
  * An OTA "part" is the OTA source itself (MAKEMYTRIP…); every non-OTA source
  * (Direct, Walk-in, Phone, Website, Corporate, Travel agent) is the DIRECT part.
+ *
+ * Client, 10 Dec 2026: **Booking.com is billed like Direct — ONE bill** with the
+ * room and every extra on it (its guests mostly pay at the hotel). Only the
+ * prepaid OTAs (MakeMyTrip, Goibibo, Agoda, Expedia, Airbnb) keep two bills: the
+ * room the guest paid online, and one bill for ALL extras (food, laundry… together,
+ * never one bill per extra). A stay with no extras has just the one room bill.
+ * Booking.com stays invoiced before this rule keep their two bills as issued.
  */
 export const DIRECT_PART = "DIRECT";
 export const OTA_SOURCES: ReadonlySet<string> = new Set(["AIRBNB", "BOOKING_COM", "AGODA", "MAKEMYTRIP", "GOIBIBO", "EXPEDIA"]);
+/** OTA channels billed on ONE bill with the rest of the stay (client, 10 Dec 2026). Still OTAs for reports/payouts. */
+export const SINGLE_BILL_OTA_SOURCES: ReadonlySet<string> = new Set(["BOOKING_COM"]);
 
 const OTA_LABEL: Record<string, string> = {
   AIRBNB: "Airbnb", BOOKING_COM: "Booking.com", AGODA: "Agoda", MAKEMYTRIP: "MakeMyTrip", GOIBIBO: "Goibibo", EXPEDIA: "Expedia",
@@ -49,7 +58,8 @@ export const EXCESS_RETAINED_PREFIX = "Excess payment retained";
 const isRetention = (l: PartLine) =>
   l.type === "MISC" && [EARLY_DEPARTURE_PREFIX, EXCESS_RETAINED_PREFIX].some((p) => (l.description ?? "").startsWith(p));
 
-export const partOfSource = (source: string | null): string => (source && OTA_SOURCES.has(source) ? source : DIRECT_PART);
+export const partOfSource = (source: string | null): string =>
+  (source && OTA_SOURCES.has(source) && !SINGLE_BILL_OTA_SOURCES.has(source) ? source : DIRECT_PART);
 export const isGuestBill = (part: string | null): boolean => part === null || part === DIRECT_PART;
 export const billPartLabel = (part: string | null): string => (part === null ? "Whole stay" : part === DIRECT_PART ? "Direct" : (OTA_LABEL[part] ?? part));
 
@@ -117,7 +127,8 @@ export function otaPaymentPart(p: PartPayment, ctx: PartContext, otaParts: reado
     return ota && otaParts.includes(ota) ? ota : null;
   }
   if (ref.startsWith("ADVANCE:") && own) return own;
-  if (p.mode === "ONLINE") return own ?? otaParts[0]!;
+  // A booking billed as one bill (Direct, Booking.com…) keeps its online money on that bill.
+  if (p.mode === "ONLINE") return own ?? (ctx.bookingSource && OTA_SOURCES.has(ctx.bookingSource) ? null : otaParts[0]!);
   return null;
 }
 

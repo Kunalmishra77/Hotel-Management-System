@@ -105,7 +105,7 @@ describe("an OTA stay extended directly gets two bills", () => {
 describe("a discount on an OTA stay is not a bill (Jarl Meijer, client 23 Nov 2026)", () => {
   it("one OTA bill carries the discount; correcting it absorbs an old discount-only Direct bill", async () => {
     const r = await createReservation({
-      propertyId: PROP_A_ID, guestId: GUEST_MEHTA_ID, source: "BOOKING_COM", adults: 1, children: 0, roomIds: [ROOM_103_ID],
+      propertyId: PROP_A_ID, guestId: GUEST_MEHTA_ID, source: "MAKEMYTRIP", adults: 1, children: 0, roomIds: [ROOM_103_ID],
       checkInDate: "2027-12-20", checkOutDate: "2027-12-21", ratePaise: 214_900,
     });
     expect(r.ok, JSON.stringify(r)).toBe(true);
@@ -116,8 +116,8 @@ describe("a discount on an OTA stay is not a bill (Jarl Meijer, client 23 Nov 20
     expect((await applyDiscount({ folioId, reason: "no change", amountPaise: 646, mode: "FINANCIAL" })).ok).toBe(true);
 
     const folio = await getFolio(h.user!, folioId);
-    expect(folio?.parts.filter((p) => p.lineIds.length > 0).map((p) => p.part)).toEqual(["BOOKING_COM"]);
-    const inv = await generateInvoice({ folioId, customerName: "Jarl", billPart: "BOOKING_COM" });
+    expect(folio?.parts.filter((p) => p.lineIds.length > 0).map((p) => p.part)).toEqual(["MAKEMYTRIP"]);
+    const inv = await generateInvoice({ folioId, customerName: "Jarl", billPart: "MAKEMYTRIP" });
     if (!inv.ok) throw new Error(inv.error.message);
     // A Direct bill would be negative — refused.
     expect((await generateInvoice({ folioId, customerName: "Jarl", billPart: "DIRECT" })).ok).toBe(false);

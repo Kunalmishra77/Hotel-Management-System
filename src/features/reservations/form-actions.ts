@@ -12,6 +12,7 @@ import { requireUser } from "@/lib/auth";
 import { createReservation } from "./actions";
 import { createGuest } from "@/features/guests/actions";
 import { searchGuests } from "@/features/guests/queries";
+import { lastStayRate } from "./last-stay-rate";
 
 const BOOKING_SOURCES = ["WALK_IN", "DIRECT", "PHONE", "CORPORATE", "WEBSITE", "BOOKING_COM", "MAKEMYTRIP", "AGODA", "GOIBIBO", "EXPEDIA", "AIRBNB", "TRAVEL_AGENT"] as const;
 type BookingSourceValue = (typeof BOOKING_SOURCES)[number];
@@ -129,4 +130,18 @@ export async function searchGuestsForBooking(query: string): Promise<GuestPick[]
   if (!query.trim()) return [];
   const { guests } = await searchGuests(user, { query, limit: 8 });
   return guests.map((g) => ({ id: g.id, name: g.fullName, maskedMobile: g.maskedMobile }));
+}
+
+export type LastStayPick = { ratePaise: number; code: string; checkInDate: string; propertyName: string; sameProperty: boolean };
+
+/** The guest's last stay rate — the booking form's default rate for a returning guest (FR-RR-1). */
+export async function lastStayRateForBooking(input: { guestId: string; propertyId: string }): Promise<LastStayPick | null> {
+  const user = await requireUser();
+  if (!input.guestId || !input.propertyId) return null;
+  try {
+    const r = await lastStayRate(user, input);
+    return r ? { ...r, checkInDate: r.checkInDate.toISOString().slice(0, 10) } : null;
+  } catch {
+    return null; // no access / not found → just keep the room's own rate
+  }
 }

@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { roomGstBps, gstBpsForCharge } from "@/lib/constants/gst";
 import { nights as computeNights } from "../domain/nights";
-import { preTaxRatePaise } from "../domain/pricing";
+import { preTaxRatePaise, rateEntryFor } from "../domain/pricing";
 import { searchAvailability, searchAvailabilityGrid } from "../availability-action";
 import type { AvailabilityGrid } from "../availability-grid";
 import { segmentsFromPicks, type NightPicks } from "../domain/split-stay";
@@ -26,7 +26,9 @@ import {
   createGuestForBooking,
   createReservationFormAction,
   searchGuestsForBooking,
+  lastStayRateForBooking,
   type BookingFormState,
+  type LastStayPick,
   type GuestPick,
 } from "../form-actions";
 import type { AvailableRoom } from "../availability";
@@ -104,7 +106,7 @@ export function BookingForm({
       .map((r) => ({ id: r.id, number: r.number, categoryId: r.categoryId, categoryName: r.categoryName, baseRatePaise: r.baseRatePaise, floorId: null, floorName: r.floorName }));
     setSelectedRooms(used);
     const first = grid.rooms.find((r) => r.id === segs[0]!.roomId);
-    if (!rateTouched && first) setRate(first.baseRatePaise / 100);
+    if (!rateTouched && first) applyDefaultRate(1, first.baseRatePaise);
   }
   function onSplitModeChange(v: boolean) {
     setSplitMode(v);
@@ -115,10 +117,7 @@ export function BookingForm({
   // unit costs the sum of its rooms) until the user overrides it.
   function applySelection(next: AvailableRoom[]) {
     setSelectedRooms(next);
-    if (!rateTouched) {
-      const sum = next.reduce((n, r) => n + r.baseRatePaise, 0);
-      setRate(sum / 100);
-    }
+    if (!rateTouched) applyDefaultRate(next.length, next.reduce((n, r) => n + r.baseRatePaise, 0));
   }
   const toggleRoom = (r: AvailableRoom) => {
     if (splitMode) { setSplitMode(false); setPicks({}); applySelection([r]); return; }
@@ -185,6 +184,39 @@ export function BookingForm({
   const [advanceTouched, setAdvanceTouched] = useState(false);
   const [advanceMode, setAdvanceMode] = useState<string>("");
   const [gstInclusive, setGstInclusive] = useState(false);
+
+  // A returning guest is booked at their LAST stay's rate by default, not the
+  // room's base rate (client, 10 Dec 2026 — FR-RR-1). Only for a single room
+  // (a group/whole-unit booking keeps the sum of the rooms' rates); staff can
+  // always type a different rate.
+  const [lastStay, setLastStay] = useState<LastStayPick | null>(null);
+  const [rateFromLastStay, setRateFromLastStay] = useState(false);
+  function applyDefaultRate(roomCount: number, baseSumPaise: number, last: LastStayPick | null = lastStay) {
+    if (last && roomCount === 1) {
+      const e = rateEntryFor(last.ratePaise);
+      setGstInclusive(e.gstInclusive);
+      setRate(e.enteredPaise / 100);
+      setRateFromLastStay(true);
+    } else {
+      if (rateFromLastStay) setGstInclusive(false);
+      setRate(baseSumPaise / 100);
+      setRateFromLastStay(false);
+    }
+  }
+  useEffect(() => {
+    let live = true;
+    const done = (last: LastStayPick | null) => {
+      if (!live) return;
+      setLastStay(last);
+      if (!rateTouched && selectedRooms.length > 0) {
+        applyDefaultRate(selectedRooms.length, selectedRooms.reduce((n, r) => n + r.baseRatePaise, 0), last);
+      }
+    };
+    if (!guest) done(null);
+    else void lastStayRateForBooking({ guestId: guest.id, propertyId }).then(done);
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refetch only when the guest or property changes
+  }, [guest?.id, propertyId]);
 
   const [state, submit, pending] = useActionState(createReservationFormAction, INITIAL);
   // Filled from a pasted OTA voucher (OtaVoucherPaste).
@@ -530,6 +562,14 @@ export function BookingForm({
             <div className="grid gap-3 sm:grid-cols-2">
               <Labeled label="Rate/night (₹)">
                 <Input type="number" inputMode="decimal" step="0.01" value={rate} onChange={(e) => { setRateTouched(true); setRate(Number(e.target.value)); }} data-testid="rate" />
+                {lastStay && selectedRooms.length === 1 && (
+                  <p className="mt-1 text-xs text-muted-foreground" data-testid="last-stay-rate">
+                    {rateFromLastStay ? "Same rate as" : "Last stay:"} {lastStay.code} ({lastStay.checkInDate}{lastStay.sameProperty ? "" : `, ${lastStay.propertyName}`}) — {rupees(lastStay.ratePaise)}/night + GST.
+                    {!rateFromLastStay && (
+                      <button type="button" className="ml-1 text-primary underline" onClick={() => { setRateTouched(false); applyDefaultRate(1, 0); }}>Use it</button>
+                    )}
+                  </p>
+                )}
                 {isOta && (
                   <p className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400" data-testid="ota-rate-hint">
                     OTA booking — enter the agreed {source === "MAKEMYTRIP" ? "MakeMyTrip" : source === "BOOKING_COM" ? "Booking.com" : "channel"} rate here, not the default room rate.
