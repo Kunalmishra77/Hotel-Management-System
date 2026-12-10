@@ -90,6 +90,7 @@ export async function createReservationFormAction(
     taxPaise: num(formData, "taxPaise"),
     advancePaise: num(formData, "advancePaise"),
     ...(str(formData, "advanceMode") ? { advanceMode: str(formData, "advanceMode") as "CASH" } : {}),
+    ...(str(formData, "advanceReceivedOn") ? { advanceReceivedOn: str(formData, "advanceReceivedOn") } : {}),
     settlementIntent,
     notes: notes || undefined,
     ...(str(formData, "channelRef") ? { channelRef: str(formData, "channelRef") } : {}),

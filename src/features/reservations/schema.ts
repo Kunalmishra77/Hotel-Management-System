@@ -45,6 +45,9 @@ const bookingFields = {
    * ONLINE for "already paid", else CASH.
    */
   advanceMode: z.enum(["CASH", "UPI", "CREDIT_CARD", "DEBIT_CARD", "BANK_TRANSFER", "ONLINE"]).optional(),
+  /** The day the advance was paid (property-local). Omitted = today. Never in the
+   *  future — checked against the property's today in the booking core. */
+  advanceReceivedOn: dateInput.optional(),
   settlementIntent: z.enum(["PAY_AT_HOTEL", "ALREADY_PAID", "UNPAID_ONLINE"]).default("PAY_AT_HOTEL"),
   corporateId: z.string().min(1).optional(),
   travelAgentId: z.string().min(1).optional(),

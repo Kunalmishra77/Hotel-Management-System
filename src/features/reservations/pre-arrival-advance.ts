@@ -14,6 +14,8 @@ import { priceReservation } from "./domain/pricing";
 export type PreArrivalAdvance = {
   advancePaise: number;
   mode: string | null;
+  /** The day the guest paid it (null = the booking day). */
+  receivedOn: Date | null;
   /** Booked stay total incl. GST, from the booking snapshot. */
   estimatedTotalPaise: number;
   /** Still to collect at check-in = total − advance (never below 0). */
@@ -26,7 +28,7 @@ export async function getPreArrivalAdvance(user: SessionClaims, reservationId: s
     where: { id: reservationId },
     select: {
       status: true, ratePaise: true, nights: true, discountPaise: true, extraBedPaise: true,
-      otherChargesPaise: true, taxPaise: true, advancePaise: true, advanceMode: true, settlementIntent: true,
+      otherChargesPaise: true, taxPaise: true, advancePaise: true, advanceMode: true, advanceReceivedOn: true, settlementIntent: true,
       folio: { select: { payments: { where: { isRefund: false }, select: { id: true } } } },
     },
   });
@@ -41,6 +43,7 @@ export async function getPreArrivalAdvance(user: SessionClaims, reservationId: s
   return {
     advancePaise: r.advancePaise,
     mode: r.advanceMode ?? (r.settlementIntent === "ALREADY_PAID" ? "ONLINE" : null),
+    receivedOn: r.advanceReceivedOn,
     estimatedTotalPaise: bill.totalPaise,
     dueAtCheckInPaise: Math.max(0, bill.balancePaise),
   };

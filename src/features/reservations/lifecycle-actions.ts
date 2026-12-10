@@ -30,6 +30,7 @@ import {
   type BillingPostTx, type BillingBulkTx } from "@/features/billing";
 import { canTransition } from "./domain/transitions";
 import { allocationsOn, earlyCheckoutPlan, tailAllocations } from "./domain/allocations";
+import { advanceReceivedAt } from "./domain/advance-date";
 import { priceReservation } from "./domain/pricing";
 import { reservationDb, withReservationContext } from "./internal";
 import { cancelReservationSchema, checkInSchema, checkOutSchema } from "./schema";
@@ -47,6 +48,7 @@ type LoadedReservation = {
   otherChargesPaise: number;
   advancePaise: number;
   advanceMode: "CASH" | "CREDIT_CARD" | "DEBIT_CARD" | "UPI" | "BANK_TRANSFER" | "ONLINE" | "CORPORATE_CREDIT" | null;
+  advanceReceivedOn: Date | null;
   settlementIntent: string;
   checkInDate: Date;
   checkOutDate: Date;
@@ -57,7 +59,7 @@ type LoadedReservation = {
 const LOAD_SELECT = {
   id: true, propertyId: true, code: true, status: true, nights: true,
   ratePaise: true, discountPaise: true, extraBedPaise: true, taxPaise: true,
-  otherChargesPaise: true, advancePaise: true, advanceMode: true, settlementIntent: true,
+  otherChargesPaise: true, advancePaise: true, advanceMode: true, advanceReceivedOn: true, settlementIntent: true,
   checkInDate: true, checkOutDate: true, corporateId: true,
   allocations: { select: { id: true, roomId: true, startDate: true, endDate: true } },
 } as const;
@@ -189,6 +191,8 @@ export async function checkIn(input: unknown): Promise<Result<LifecycleResult>> 
               amountPaise: r.advancePaise,
               reference,
               receivedById: user.userId,
+              // Dated to the day the guest actually paid (picked at booking).
+              ...(r.advanceReceivedOn ? { receivedAt: advanceReceivedAt(r.advanceReceivedOn) } : {}),
             });
           }
         }

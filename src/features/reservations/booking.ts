@@ -131,6 +131,11 @@ export async function createBooking(
   // RESERVED. A future booking used to overwrite the board status now — marking a
   // room someone is sleeping in tonight as "Reserved".
   const startsNow = utcEpochDay(data.checkInDate) <= todayLocalEpochDay(property.timezone);
+  // An advance can be dated back (paid before the booking was keyed in), never ahead.
+  if (data.advancePaise > 0 && data.advanceReceivedOn && utcEpochDay(data.advanceReceivedOn) > todayLocalEpochDay(property.timezone)) {
+    const msg = "The advance date can't be in the future.";
+    throw new DomainError(ErrorCode.VALIDATION_FAILED, msg, { publicMessage: msg });
+  }
   const firstRoomIds = [...new Set(plan.filter((p) => p.startDate.getTime() === data.checkInDate.getTime()).map((p) => p.roomId))];
 
   const holdExpiresAt = opts.hold
@@ -176,6 +181,7 @@ export async function createBooking(
                 otherChargesPaise: data.otherChargesPaise,
                 advancePaise: data.advancePaise,
                 advanceMode: data.advancePaise > 0 ? (data.advanceMode ?? null) : null,
+                advanceReceivedOn: data.advancePaise > 0 ? (data.advanceReceivedOn ?? null) : null,
                 settlementIntent: data.settlementIntent,
                 notes: data.notes ?? null,
                 channelRef: data.channelRef ?? null,

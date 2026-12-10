@@ -612,6 +612,11 @@ model Reservation {
   // folio with this mode at check-in. Null for old bookings (fallback: ONLINE when
   // already paid, else CASH).
   advanceMode       PaymentMode?
+  // The property-local day the guest paid the advance (client, 10 Dec 2026: the
+  // guest often pays days before the booking is keyed in). Check-in dates the
+  // advance folio payment to this day, so the bill reads "advance · <that date>".
+  // Null = paid the day the booking was made (old bookings, OTA ingest).
+  advanceReceivedOn DateTime?    @db.Date
   // Guaranteed late arrival (client, 12 Nov 2026): the guest called — "don't
   // cancel, I'll come on any day and pay from the booked check-in". The night
   // audit never no-shows it and its room stays held; check-in bills every night

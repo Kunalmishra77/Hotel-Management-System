@@ -183,6 +183,10 @@ export function BookingForm({
   // operator types a different figure; the mode must always be chosen.
   const [advanceTouched, setAdvanceTouched] = useState(false);
   const [advanceMode, setAdvanceMode] = useState<string>("");
+  // The day the guest paid the advance — often before the booking is keyed in
+  // (client, 10 Dec 2026). Today by default; never later than today.
+  const todayIso = new Date().toLocaleDateString("en-CA");
+  const [advanceOn, setAdvanceOn] = useState<string>(todayIso);
   const [gstInclusive, setGstInclusive] = useState(false);
 
   // A returning guest is booked at their LAST stay's rate by default, not the
@@ -355,6 +359,7 @@ export function BookingForm({
       <input type="hidden" name="taxPaise" value={taxPaise} />
       <input type="hidden" name="advancePaise" value={advancePaise} />
       <input type="hidden" name="advanceMode" value={advancePaise > 0 ? advanceMode : ""} />
+      <input type="hidden" name="advanceReceivedOn" value={advancePaise > 0 ? advanceOn : ""} />
       <input type="hidden" name="channelRef" value={channelRef} />
 
       <OtaVoucherPaste onApply={applyVoucher} />
@@ -614,6 +619,15 @@ export function BookingForm({
                   <Labeled label="Paid by">
                     <PaymentModeSelect value={advanceMode} onChange={setAdvanceMode} required testId="advance-mode" />
                     {modeMissing && <p role="alert" className="mt-1 text-xs font-medium text-destructive">Choose how it was paid.</p>}
+                  </Labeled>
+                ) : null}
+                {advancePaise > 0 ? (
+                  <Labeled label="Paid on">
+                    <Input
+                      type="date" max={todayIso} value={advanceOn}
+                      onChange={(e) => setAdvanceOn(e.target.value || todayIso)}
+                      data-testid="advance-date"
+                    />
                   </Labeled>
                 ) : null}
               </div>

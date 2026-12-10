@@ -399,6 +399,11 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
                     <p className="font-display text-3xl font-bold tabular text-success">
                       {formatINR(advance.advancePaise)}
                       {advance.mode ? <span className="ml-2 text-sm font-medium text-muted-foreground">{advance.mode}</span> : null}
+                      {advance.receivedOn ? (
+                        <span className="ml-2 text-sm font-medium text-muted-foreground" data-testid="advance-paid-on">
+                          on {advance.receivedOn.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}
+                        </span>
+                      ) : null}
                     </p>
                     <p className="text-sm text-muted-foreground">
                       Stay total {formatINR(advance.estimatedTotalPaise)} · <span className="font-medium text-foreground">{formatINR(advance.dueAtCheckInPaise)} to collect at check-in</span>
