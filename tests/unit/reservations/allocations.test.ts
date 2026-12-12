@@ -3,7 +3,7 @@
  * overstay / check-out act only on the room the guest is in at the end of the stay.
  */
 import { describe, expect, it } from "vitest";
-import { allocationsOn, earlyCheckoutPlan, tailAllocations } from "@/features/reservations/domain/allocations";
+import { allocationsOn, earlyCheckoutPlan, leavesOnArrivalDay, tailAllocations } from "@/features/reservations/domain/allocations";
 
 const D = (s: string) => new Date(`${s}T00:00:00.000Z`);
 // Sayan: R3 26→29, moved to R1 29→30.
@@ -56,5 +56,15 @@ describe("earlyCheckoutPlan", () => {
     const plan = earlyCheckoutPlan(group, D("2026-10-25"));
     expect(plan.shorten.map((a) => a.roomId)).toEqual(["GF-2", "GF-3"]);
     expect(plan.remove).toEqual([]);
+  });
+});
+
+describe("leavesOnArrivalDay (spec 03 FR-AR-1)", () => {
+  const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
+  it("is true when the guest checks out on the day they checked in", () => {
+    expect(leavesOnArrivalDay(d("2026-12-11"), d("2026-12-11"))).toBe(true);
+  });
+  it("is false for a normal or early departure on a later day", () => {
+    expect(leavesOnArrivalDay(d("2026-12-10"), d("2026-12-11"))).toBe(false);
   });
 });

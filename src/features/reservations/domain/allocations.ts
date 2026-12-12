@@ -42,3 +42,13 @@ export function earlyCheckoutPlan<T extends AllocationSegment>(allocs: T[], effe
     remove: later.filter((a) => a.startDate.getTime() >= t),
   };
 }
+
+/**
+ * A guest who checks out on the day they arrived is billed the minimum night but
+ * has left the room empty for tonight. True when that night should go back to
+ * availability (client, 11 Dec 2026 — 2F-2 / 2F-3 showed Vacant on the board but
+ * a new booking for that night offered only one room). Both are UTC-midnight days.
+ */
+export function leavesOnArrivalDay(checkInDate: Date, today: Date): boolean {
+  return Math.round(checkInDate.getTime() / 86_400_000) === Math.round(today.getTime() / 86_400_000);
+}

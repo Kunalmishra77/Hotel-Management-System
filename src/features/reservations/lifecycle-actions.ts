@@ -29,7 +29,7 @@ import {
   EARLY_DEPARTURE_PREFIX,
   type BillingPostTx, type BillingBulkTx } from "@/features/billing";
 import { canTransition } from "./domain/transitions";
-import { allocationsOn, earlyCheckoutPlan, tailAllocations } from "./domain/allocations";
+import { allocationsOn, earlyCheckoutPlan, leavesOnArrivalDay, tailAllocations } from "./domain/allocations";
 import { advanceReceivedAt } from "./domain/advance-date";
 import { priceReservation } from "./domain/pricing";
 import { reservationDb, withReservationContext } from "./internal";
@@ -536,6 +536,17 @@ export async function checkOut(input: unknown): Promise<Result<LifecycleResult>>
             if (plan.shorten.length) await tx.roomAllocation.updateMany({ where: { id: { in: plan.shorten.map((a) => a.id) } }, data: { endDate: effectiveCheckOut } });
             if (plan.remove.length) await tx.roomAllocation.deleteMany({ where: { id: { in: plan.remove.map((a) => a.id) } } });
           }
+        }
+
+        // Left on the day they arrived: the night stays billed (minimum one night),
+        // but the room is empty tonight, so it goes back on sale. The allocation is
+        // ended at today — on the arrival day that is an empty [today, today) range,
+        // which overlaps nothing — and the row is kept as the record of the room used.
+        if (!asBooked && leavesOnArrivalDay(r.checkInDate, todayDate)) {
+          await tx.roomAllocation.updateMany({
+            where: { reservationId: r.id, startDate: { lte: todayDate }, endDate: { gt: todayDate } },
+            data: { endDate: todayDate },
+          });
         }
 
         // Only the room(s) the guest leaves from go to housekeeping — after a mid-stay

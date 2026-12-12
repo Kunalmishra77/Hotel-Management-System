@@ -30,6 +30,11 @@ const STATUS_CLASS: Record<RoomStatus, string> = {
     "bg-status-maintenance/15 text-status-maintenance border-status-maintenance/40",
 };
 
+/** An occupied room whose guest checks out today — dark yellow, so reception sees
+ *  at a glance which rooms free up today (client, 11 Dec 2026). */
+const DEPARTING_CLASS = "bg-yellow-400/30 text-yellow-800 border-yellow-600/70 dark:bg-yellow-500/20 dark:text-yellow-300 dark:border-yellow-500/60";
+export const departsToday = (room: BoardRoom): boolean => room.status === "OCCUPIED" && room.departingToday;
+
 /** "30 Oct" from yyyy-mm-dd. */
 export const shortDate = (ymd: string) =>
   new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
@@ -59,20 +64,21 @@ export function RoomChip({
       onClick={() => onSelect(room)}
       data-testid={`room-chip-${room.number}`}
       data-status={room.status}
-      aria-label={`Room ${room.number}, ${room.categoryName}, ${STATUS_LABEL[room.status]}${
+      data-departing={departsToday(room) ? "true" : undefined}
+      aria-label={`Room ${room.number}, ${room.categoryName}, ${departsToday(room) ? "Check-out today" : STATUS_LABEL[room.status]}${
         room.blockedToday ? ", blocked" : ""
       }${line ? `, ${line}` : ""}`}
       className={cn(
         "relative flex min-h-touch w-full flex-col items-start justify-center gap-0.5",
         "rounded-md border px-2.5 py-2 text-left text-sm font-semibold transition-colors",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        STATUS_CLASS[room.status],
+        departsToday(room) ? DEPARTING_CLASS : STATUS_CLASS[room.status],
       )}
     >
       <span className="flex w-full items-baseline justify-between gap-2">
         <span className="tabular-nums">{room.number}</span>
         {/* Redundant text label — never colour alone (WCAG 1.4.1). */}
-        <span className="text-[10px] font-normal opacity-80">{STATUS_LABEL[room.status]}</span>
+        <span className="text-[10px] font-normal opacity-80">{departsToday(room) ? "Check-out today" : STATUS_LABEL[room.status]}</span>
       </span>
       {line && <span className="w-full truncate text-[11px] font-normal text-foreground/80">{line}</span>}
       {room.blockedToday && (
@@ -108,6 +114,10 @@ export function StatusLegend({ counts }: { counts: Record<RoomStatus, number> })
           <span className="font-medium text-foreground tabular-nums">{counts[status]}</span>
         </li>
       ))}
+      <li className="flex items-center gap-1.5">
+        <span aria-hidden="true" className="size-2 rounded-full bg-yellow-500" />
+        Check-out today
+      </li>
     </ul>
   );
 }
