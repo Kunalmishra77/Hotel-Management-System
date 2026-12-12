@@ -21,6 +21,7 @@ import { ExtendStayCard } from "@/features/reservations/components/extend-stay-c
 import { ShortenStayCard } from "@/features/reservations/components/shorten-stay-card";
 import { SwapRoomCard } from "@/features/reservations/components/swap-room-card";
 import { EditRoomRateCard } from "@/features/reservations/components/edit-room-rate-card";
+import { BOOKING_SOURCE_LABEL } from "@/lib/constants/company";
 import { ChangeSourceCard } from "@/features/reservations/components/change-source-card";
 import { CompanyCreditCard } from "@/features/reservations/components/company-credit-card";
 import { getCompanyCredit } from "@/features/reservations/company-credit";
@@ -195,9 +196,14 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
           </>
         }
       >
-        <div className="mt-2">
+        <div className="mt-2 flex flex-wrap items-center gap-2">
           <Badge variant={STATUS_VARIANT[r.status] ?? "secondary"} data-testid="booking-status">
             {r.status}
+          </Badge>
+          {/* Where the booking came from, up top next to the name and id — staff
+              no longer scroll to find Direct / Booking.com / MMT (client, 11 Dec 2026). */}
+          <Badge variant="outline" className="text-sm font-semibold" data-testid="booking-source">
+            {BOOKING_SOURCE_LABEL[r.source] ?? r.source}
           </Badge>
         </div>
       </PageHeader>
