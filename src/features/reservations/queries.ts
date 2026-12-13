@@ -27,6 +27,8 @@ export type ReservationListItem = {
   checkOutDate: Date;
   /** The actual moment of check-in (null until checked in) — powers "checked in 2h ago". */
   checkInAt: Date | null;
+  /** The actual moment of check-out (null until checked out) — gates "Undo check-out". */
+  checkOutAt: Date | null;
   nights: number;
   roomNumbers: string[];
   /** The allocated rooms with ids — lets the room-move card target one room of a group. */
@@ -56,6 +58,7 @@ const LIST_SELECT = {
   checkInDate: true,
   checkOutDate: true,
   checkInAt: true,
+  checkOutAt: true,
   nights: true,
   needsAttention: true,
   ratePaise: true,
@@ -77,6 +80,7 @@ type Row = {
   checkInDate: Date;
   checkOutDate: Date;
   checkInAt: Date | null;
+  checkOutAt: Date | null;
   nights: number;
   needsAttention: string | null;
   ratePaise: number;
@@ -100,6 +104,7 @@ function toItem(r: Row): ReservationListItem {
     checkInDate: r.checkInDate,
     checkOutDate: r.checkOutDate,
     checkInAt: r.checkInAt,
+    checkOutAt: r.checkOutAt,
     nights: r.nights,
     roomNumbers: r.allocations.map((a) => a.room.number),
     // Current room(s) only — after a mid-stay move the old room is history, not movable.

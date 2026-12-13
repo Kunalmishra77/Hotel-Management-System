@@ -27,3 +27,18 @@ const ALLOWED: Record<ReservationStatus, readonly ReservationStatus[]> = {
 export function canTransition(from: ReservationStatus, to: ReservationStatus): boolean {
   return ALLOWED[from].includes(to);
 }
+
+/** How long after a check-out it can still be undone. */
+export const UNDO_CHECKOUT_WINDOW_MS = 24 * 3_600_000;
+
+/**
+ * Undo a mistaken check-out (client, 13 Dec 2026: "galti se check-out ho gaya, guest
+ * ruk raha hai"). Not a lifecycle edge — CHECKED_OUT stays terminal in `ALLOWED` —
+ * but an audited correction, allowed only within a day of the check-out, so an old
+ * closed stay can never be re-opened.
+ */
+export function canUndoCheckOut(status: ReservationStatus, checkOutAt: Date | null, now: Date = new Date()): boolean {
+  if (status !== "CHECKED_OUT" || !checkOutAt) return false;
+  const age = now.getTime() - checkOutAt.getTime();
+  return age >= 0 && age <= UNDO_CHECKOUT_WINDOW_MS;
+}

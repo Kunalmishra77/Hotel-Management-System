@@ -3,7 +3,8 @@
  *
  * design.md draws these as coloured chips: 101🟢 102🔴 103🟡 …
  * Colours come from the ONE status map in ui-foundation.md — vacant green,
- * occupied red, reserved amber, housekeeping orange, maintenance violet — never
+ * occupied dark red, reserved blue, housekeeping dark yellow, maintenance violet,
+ * and an occupied room due out today light yellow (client, 13 Dec 2026) — never
  * an ad-hoc colour.
  *
  * Colour is never the only signal (WCAG 1.4.1): each chip carries the status in
@@ -22,17 +23,19 @@ export const STATUS_LABEL: Record<RoomStatus, string> = {
 };
 
 const STATUS_CLASS: Record<RoomStatus, string> = {
-  VACANT: "bg-status-vacant/15 text-status-vacant border-status-vacant/40",
-  OCCUPIED: "bg-status-occupied/15 text-status-occupied border-status-occupied/40",
+  // Stronger fills than the other states: the client reads these as "dark" green / red.
+  VACANT: "bg-status-vacant/25 text-status-vacant border-status-vacant/70",
+  OCCUPIED: "bg-status-occupied/25 text-status-occupied border-status-occupied/70",
   RESERVED: "bg-status-reserved/15 text-status-reserved border-status-reserved/40",
-  HOUSEKEEPING: "bg-status-housekeeping/15 text-status-housekeeping border-status-housekeeping/40",
+  HOUSEKEEPING: "bg-status-housekeeping/30 text-status-housekeeping border-status-housekeeping/80",
   UNDER_MAINTENANCE:
     "bg-status-maintenance/15 text-status-maintenance border-status-maintenance/40",
 };
 
-/** An occupied room whose guest checks out today — dark yellow, so reception sees
- *  at a glance which rooms free up today (client, 11 Dec 2026). */
-const DEPARTING_CLASS = "bg-yellow-400/30 text-yellow-800 border-yellow-600/70 dark:bg-yellow-500/20 dark:text-yellow-300 dark:border-yellow-500/60";
+/** An occupied room whose guest checks out today ("due out") — LIGHT yellow; once
+ *  checked out it turns Housekeeping dark yellow, then dark green when clean
+ *  (client, 13 Dec 2026). */
+const DEPARTING_CLASS = "bg-yellow-100 text-yellow-900 border-yellow-300 dark:bg-yellow-200/10 dark:text-yellow-100 dark:border-yellow-200/40";
 export const departsToday = (room: BoardRoom): boolean => room.status === "OCCUPIED" && room.departingToday;
 
 /** "30 Oct" from yyyy-mm-dd. */
@@ -65,7 +68,7 @@ export function RoomChip({
       data-testid={`room-chip-${room.number}`}
       data-status={room.status}
       data-departing={departsToday(room) ? "true" : undefined}
-      aria-label={`Room ${room.number}, ${room.categoryName}, ${departsToday(room) ? "Check-out today" : STATUS_LABEL[room.status]}${
+      aria-label={`Room ${room.number}, ${room.categoryName}, ${departsToday(room) ? "Due out today" : STATUS_LABEL[room.status]}${
         room.blockedToday ? ", blocked" : ""
       }${line ? `, ${line}` : ""}`}
       className={cn(
@@ -76,9 +79,10 @@ export function RoomChip({
       )}
     >
       <span className="flex w-full items-baseline justify-between gap-2">
-        <span className="tabular-nums">{room.number}</span>
-        {/* Redundant text label — never colour alone (WCAG 1.4.1). */}
-        <span className="text-[10px] font-normal opacity-80">{departsToday(room) ? "Check-out today" : STATUS_LABEL[room.status]}</span>
+        <span className="whitespace-nowrap tabular-nums">{room.number}</span>
+        {/* Redundant text label — never colour alone (WCAG 1.4.1). Short, so a
+            narrow chip never breaks the room number onto two lines. */}
+        <span className="truncate whitespace-nowrap text-[10px] font-normal opacity-80">{departsToday(room) ? "Due out" : STATUS_LABEL[room.status]}</span>
       </span>
       {line && <span className="w-full truncate text-[11px] font-normal text-foreground/80">{line}</span>}
       {room.blockedToday && (
@@ -115,8 +119,8 @@ export function StatusLegend({ counts }: { counts: Record<RoomStatus, number> })
         </li>
       ))}
       <li className="flex items-center gap-1.5">
-        <span aria-hidden="true" className="size-2 rounded-full bg-yellow-500" />
-        Check-out today
+        <span aria-hidden="true" className="size-2 rounded-full border border-yellow-400 bg-yellow-100" />
+        Due out today
       </li>
     </ul>
   );

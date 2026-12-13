@@ -8,7 +8,7 @@ The shared visual/interaction foundation every module's UI inherits. This is a *
 
 ## Design tokens (CSS variables in `src/styles/globals.css`)
 - Color roles: `--background/--foreground`, `--primary`, `--muted`, `--destructive`, `--border/--input/--ring` (light + dark). One brand primary; status colors map to room/booking states.
-- **Status color map** (used on room board, reservation cards, tiles): Vacant=green, Occupied=red, Reserved=amber, Housekeeping=orange, Under-Maintenance=violet. Defined once; reused everywhere (no ad-hoc colors).
+- **Status color map** (used on room board, reservation cards, tiles): Vacant=green, Occupied=red, Reserved=blue, Housekeeping=dark yellow (checked out, to clean), Due out today=light yellow, clean Vacant=dark green, Occupied=dark red (client scheme, 13 Dec 2026), Under-Maintenance=violet. Defined once; reused everywhere (no ad-hoc colors).
 - Spacing/radius/typography scale from Tailwind; `min-h-touch` (44px) for tap targets.
 
 ## Shared components (`src/components/`)

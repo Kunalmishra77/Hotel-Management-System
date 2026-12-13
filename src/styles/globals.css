@@ -56,10 +56,12 @@
     --brand-brass-foreground: 0 0% 100%;
 
     /* Room / booking status map — defined once, reused everywhere */
-    --status-vacant: 152 58% 33%; /* green  */
-    --status-occupied: 0 72% 45%; /* red    */
-    --status-reserved: 33 90% 42%; /* amber  */
-    --status-housekeeping: 22 88% 48%; /* orange */
+    /* Client scheme, 13 Dec 2026: clean = dark green, occupied = dark red,
+       checked out / housekeeping = dark yellow, due out today = light yellow. */
+    --status-vacant: 152 70% 24%; /* dark green */
+    --status-occupied: 0 78% 36%; /* dark red */
+    --status-reserved: 210 80% 42%; /* blue — amber read like the new dark-yellow housekeeping */
+    --status-housekeeping: 45 100% 32%; /* dark yellow */
     --status-maintenance: 265 55% 52%; /* violet */
 
     /* Categorical chart palette (dataviz) — distinct, brand-anchored hues */
@@ -117,10 +119,10 @@
     --brand-brass: 37 60% 58%;
     --brand-brass-foreground: 192 40% 8%;
 
-    --status-vacant: 152 52% 48%;
-    --status-occupied: 0 68% 60%;
-    --status-reserved: 37 88% 58%;
-    --status-housekeeping: 22 84% 58%;
+    --status-vacant: 152 55% 45%;
+    --status-occupied: 0 72% 60%;
+    --status-reserved: 210 85% 64%;
+    --status-housekeeping: 48 95% 55%;
     --status-maintenance: 265 62% 68%;
 
     --chart-1: 176 58% 52%;
