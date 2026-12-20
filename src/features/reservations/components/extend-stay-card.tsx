@@ -18,8 +18,14 @@
  * "Extra nights booked via" (client, 6 Nov 2026): the added nights' own channel —
  * typically Direct when an OTA guest extends at the desk. Saved per extension so
  * revenue-by-source credits those nights to it, not to the booking's first channel.
+ *
+ * Room booked by someone else after check-out (client, 20 Dec 2026): the card
+ * checks the new date as it is picked, names the booking(s) holding the room
+ * (with links), and offers the free rooms so the extra nights go into another
+ * room in one step — before, Extend refused and Move refused too.
  */
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
+import Link from "next/link";
 import { CalendarPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,6 +35,7 @@ import { extendStay } from "../move-actions";
 import { formatINR } from "@/lib/utils";
 import { PaymentModeSelect } from "@/components/forms/payment-mode-select";
 import { SOURCE_OPTIONS, sourceOptionLabel } from "../source-options";
+import { getExtensionOptions, type ExtensionOptions } from "../extension-actions";
 
 export function ExtendStayCard({
   reservationId,
@@ -53,6 +60,20 @@ export function ExtendStayCard({
   const [paidMode, setPaidMode] = useState<string>("");
   // Most extensions are agreed at the desk, so Direct is the default channel.
   const [source, setSource] = useState<string>("DIRECT");
+  // Is the current room free for the added nights? Re-checked as the date changes.
+  const [options, setOptions] = useState<ExtensionOptions | null>(null);
+  const [intoRoom, setIntoRoom] = useState("");
+  useEffect(() => {
+    setOptions(null);
+    setIntoRoom("");
+    if (!date || date <= checkOutDate) return;
+    let live = true;
+    void getExtensionOptions({ reservationId, newCheckOutDate: date }).then((res) => {
+      if (live && res.ok) setOptions(res.data);
+    });
+    return () => { live = false; };
+  }, [date, checkOutDate, reservationId]);
+  const roomBlocked = !!options && !options.currentRoomFree;
   const fmt = (ymd: string) => new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
   // Say WHY the button is off instead of leaving a dead button.
   // A different channel almost always means a different price (OTA night vs a
@@ -65,6 +86,12 @@ export function ExtendStayCard({
       ? "These nights are on a different channel from the booking — type their nightly rate (and pick GST included / on top)."
     : date <= checkOutDate
       ? `The new check-out must be after the current one (${fmt(checkOutDate)}) — e.g. ${fmt(nextDay)} for one more night.`
+      : roomBlocked && options.isGroup
+        ? "One of this booking's rooms is taken for those nights. Move that room first, then extend."
+      : roomBlocked && options.freeRooms.length === 0
+        ? "No room is free for those nights. Free the room (move the other booking) or pick an earlier date."
+      : roomBlocked && !intoRoom
+        ? "Pick the room the guest moves to for the extra nights."
       : payment === "paid" && !(Number(paidAmount) > 0)
         ? "Enter the amount already paid for the extra nights."
         : payment === "paid" && !paidMode
@@ -84,10 +111,12 @@ export function ExtendStayCard({
         // Blank → keep the booking's current rate.
         ...(rate && Number(rate) > 0 ? { ratePaise: Math.round(Number(rate) * 100), gstMode } : {}),
         source,
+        ...(roomBlocked && intoRoom ? { toRoomId: intoRoom } : {}),
         ...(payment === "paid" ? { paid: { amountPaise: Math.round(Number(paidAmount) * 100), mode: paidMode, via: sourceOptionLabel(source) } } : {}),
       });
       if (!res.ok) { setError(res.error.message); return; }
-      setDone(date);
+      const movedTo = roomBlocked ? options.freeRooms.find((x) => x.id === intoRoom)?.number : undefined;
+      setDone(movedTo ? `${date} (extra nights in room ${movedTo})` : date);
       setRate("");
       setDate(new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10));
       setPayment("due");
@@ -130,6 +159,32 @@ export function ExtendStayCard({
             {pending ? "Extending…" : "Extend stay"}
           </Button>
         </div>
+        {roomBlocked && (
+          <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm" data-testid="extend-room-blocked">
+            <p className="font-medium">Room {options.roomLabel} is not free for the extra nights:</p>
+            <ul className="list-disc space-y-0.5 pl-5">
+              {options.blockers.map((b, i) => (
+                <li key={i}>
+                  {b.kind === "booking" ? (
+                    <><Link href={`/bookings/${b.reservationId}`} className="font-medium underline">{b.code}</Link> · {b.guestName} · {fmt(b.from)} → {fmt(b.to)}</>
+                  ) : (
+                    <>Maintenance block · {b.reason} · {fmt(b.from)} → {fmt(b.to)}</>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {!options.isGroup && options.freeRooms.length > 0 && (
+              <div className="space-y-1.5">
+                <Label htmlFor="extend-into-room">Give the extra nights in room</Label>
+                <select id="extend-into-room" value={intoRoom} onChange={(e) => setIntoRoom(e.target.value)} className="h-11 w-full max-w-xs rounded-md border border-input bg-background px-3 text-sm" data-testid="extend-into-room">
+                  <option value="">Choose a free room…</option>
+                  {options.freeRooms.map((fr) => <option key={fr.id} value={fr.id}>{fr.number} · {fr.categoryName}</option>)}
+                </select>
+                <p className="text-xs text-muted-foreground">The guest keeps room {options.roomLabel} until {fmt(checkOutDate)}, then moves to the chosen room. Or open the booking above and move it instead.</p>
+              </div>
+            )}
+          </div>
+        )}
         {rate !== "" && Number(rate) > 0 && (
           <div className="flex flex-wrap gap-4 text-sm">
             <label className="flex items-center gap-2">

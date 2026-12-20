@@ -9,7 +9,7 @@ import { db } from "@/lib/db";
 import { authorize } from "@/lib/permissions";
 import type { SessionClaims } from "@/lib/auth/claims";
 import type { Prisma } from "@prisma/client";
-import { addDays, type FinderParams } from "./domain/finder";
+import { addDays, matchRoomIds, type FinderParams } from "./domain/finder";
 
 export type BookingFinderRow = {
   id: string;
@@ -33,6 +33,8 @@ export type BookingFinderResult = {
   statusCounts: Record<string, number>;
   /** More matches exist than were returned — narrow the filter. */
   truncated: boolean;
+  /** Choices for the Room / Room type filters, from the properties in view. */
+  roomOptions: { numbers: string[]; types: string[] };
 };
 
 const LIMIT = 300;
@@ -85,10 +87,32 @@ export async function findBookings(
   const accessible = [...user.accessiblePropertyIds];
   const propertyIds = p.prop === "all" ? accessible : accessible.filter((id) => id === p.prop);
   authorize(user, "reservation:view", propertyIds.length === 1 ? propertyIds[0] : user.activePropertyId);
-  if (propertyIds.length === 0) return { rows: [], statusCounts: {}, truncated: false };
+  if (propertyIds.length === 0) return { rows: [], statusCounts: {}, truncated: false, roomOptions: { numbers: [], types: [] } };
 
   const scoped = db.scoped(user);
-  const base: Prisma.ReservationWhereInput = { propertyId: { in: propertyIds }, ...dateWhere(p, opts.timeZone ?? "Asia/Kolkata") };
+  // Room / room-type filters (client, 20 Dec 2026): "which guests are in 3F-3",
+  // "show the outside-bath bookings". Matched on ANY of the booking's rooms, so a
+  // guest moved mid-stay shows under both rooms.
+  const rooms = await scoped.room.findMany({
+    where: { propertyId: { in: propertyIds } },
+    select: { id: true, number: true, category: { select: { name: true } } },
+    orderBy: { number: "asc" },
+  });
+  const roomOptions = {
+    numbers: [...new Set(rooms.map((r) => r.number))],
+    types: [...new Set(rooms.map((r) => r.category.name))].sort(),
+  };
+  const roomIds = p.room ? matchRoomIds(rooms, p.room) : null;
+  const typeIds = p.roomType ? rooms.filter((r) => r.category.name === p.roomType).map((r) => r.id) : null;
+  const roomWhere: Prisma.ReservationWhereInput[] = [
+    ...(roomIds ? [{ allocations: { some: { roomId: { in: roomIds } } } }] : []),
+    ...(typeIds ? [{ allocations: { some: { roomId: { in: typeIds } } } }] : []),
+  ];
+  const base: Prisma.ReservationWhereInput = {
+    propertyId: { in: propertyIds },
+    ...dateWhere(p, opts.timeZone ?? "Asia/Kolkata"),
+    ...(roomWhere.length > 0 ? { AND: roomWhere } : {}),
+  };
   const statusWhere: Prisma.ReservationWhereInput =
     p.status === "ATTENTION" ? { needsAttention: { not: null } } : p.status ? { status: p.status } : {};
 
@@ -114,6 +138,7 @@ export async function findBookings(
   return {
     truncated: rows.length > LIMIT,
     statusCounts,
+    roomOptions,
     rows: rows.slice(0, LIMIT).map((r) => ({
       id: r.id,
       code: r.code,

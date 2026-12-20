@@ -302,6 +302,13 @@ export const extendStaySchema = z.object({
   /** Whether `ratePaise` already includes GST (back it out) or GST is added on top. */
   gstMode: z.enum(["inclusive", "exclusive"]).default("exclusive"),
   /**
+   * Give the ADDED nights in a different room (03 FR-EX-2, client 20 Dec 2026):
+   * when the current room is booked by someone else after check-out, the guest
+   * moves to this room for the extra nights. Single-room bookings only. Omit →
+   * the current room is stretched (the usual case).
+   */
+  toRoomId: z.string().min(1).optional(),
+  /**
    * Where the ADDED nights were booked (client, 6 Nov 2026) — e.g. an MMT stay
    * extended directly at the desk. Omit → same as the booking's own source.
    */

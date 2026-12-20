@@ -6,6 +6,10 @@
  * KPI card or status chip elsewhere on the page is just a link into a view here.
  * Filtering/sorting run on the server over ALL bookings; the table's own search
  * then narrows the returned rows instantly.
+ *
+ * Room + Room type filters (client, 20 Dec 2026): type or pick a room ("3F-3",
+ * "gf1") and/or a room category (Attached / Outside bath), together with the
+ * date filter — "who is booked in GF-3 this week" in two taps.
  */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -65,10 +69,10 @@ export function BookingsFinder({
   const router = useRouter();
 
   /** URL for this page with the finder params patched; lands on the list. */
-  const href = (patch: Partial<Record<"prop" | "status" | "bdate" | "bfrom" | "bto" | "sort", string | null>>) => {
+  const href = (patch: Partial<Record<"prop" | "status" | "bdate" | "bfrom" | "bto" | "sort" | "room" | "rtype", string | null>>) => {
     const cur: Record<string, string | null> = {
       prop: params.prop, status: params.status, bdate: params.from || params.to ? params.dateField : null,
-      bfrom: params.from, bto: params.to, sort: params.sort,
+      bfrom: params.from, bto: params.to, sort: params.sort, room: params.room, rtype: params.roomType,
       ...patch,
     };
     const qs = new URLSearchParams();
@@ -81,6 +85,12 @@ export function BookingsFinder({
   const total = Object.entries(result.statusCounts).filter(([k]) => k !== "ATTENTION").reduce((s, [, n]) => s + n, 0);
   const hasDate = Boolean(params.from || params.to);
   const presets = finderPresets(today);
+  const hasRoom = Boolean(params.room || params.roomType);
+  /** Apply the typed room on Enter / leaving the box / picking a suggestion. */
+  const applyRoom = (v: string) => {
+    const next = v.trim() || null;
+    if (next !== params.room) go({ room: next });
+  };
 
   const columns: Column<BookingFinderRow>[] = [
     { key: "code", header: "Booking", cell: (r) => <span className="font-mono text-sm font-medium">{r.code}</span>, sortValue: (r) => r.code },
@@ -136,7 +146,7 @@ export function BookingsFinder({
         </div>
 
         {/* Filters */}
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {properties.length > 1 && (
             <div className="space-y-1.5">
               <Label htmlFor="f-prop">Property</Label>
@@ -159,6 +169,31 @@ export function BookingsFinder({
           <div className="space-y-1.5">
             <Label htmlFor="f-to">To</Label>
             <Input id="f-to" type="date" value={params.to ?? ""} onChange={(e) => go({ bdate: params.dateField, bto: e.target.value || null })} data-testid="finder-to" />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="f-room">Room</Label>
+            <Input
+              id="f-room"
+              key={params.room ?? ""}
+              defaultValue={params.room ?? ""}
+              placeholder="e.g. 3F-3"
+              list="f-room-options"
+              autoComplete="off"
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyRoom(e.currentTarget.value); } }}
+              onBlur={(e) => applyRoom(e.target.value)}
+              onChange={(e) => { if (result.roomOptions.numbers.includes(e.target.value)) applyRoom(e.target.value); }}
+              data-testid="finder-room"
+            />
+            <datalist id="f-room-options">
+              {result.roomOptions.numbers.map((n) => <option key={n} value={n} />)}
+            </datalist>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="f-rtype">Room type</Label>
+            <select id="f-rtype" className={selectCls} value={params.roomType ?? ""} onChange={(e) => go({ rtype: e.target.value || null })} data-testid="finder-room-type">
+              <option value="">All room types</option>
+              {result.roomOptions.types.map((t) => <option key={t} value={t}>{t}</option>)}
+            </select>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="f-sort">Sort</Label>
@@ -184,6 +219,11 @@ export function BookingsFinder({
           {hasDate && (
             <Link href={href({ bdate: null, bfrom: null, bto: null })} scroll={false} className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid="finder-clear-dates">
               Any date ✕
+            </Link>
+          )}
+          {hasRoom && (
+            <Link href={href({ room: null, rtype: null })} scroll={false} className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid="finder-clear-room">
+              Any room ✕
             </Link>
           )}
         </div>

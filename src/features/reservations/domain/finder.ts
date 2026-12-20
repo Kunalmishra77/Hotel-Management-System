@@ -8,6 +8,8 @@
  *   bdate   which date the range applies to: arrival | departure | stay | booked
  *   bfrom / bto   yyyy-mm-dd, inclusive
  *   sort    newest | arrival | departure | guest (A–Z)
+ *   room    a room number as typed — "3F-3", "3f3", "GF 1" all match (client, 20 Dec 2026)
+ *   rtype   a room category name, e.g. "Attached Bath" (client, 20 Dec 2026)
  */
 
 export const FINDER_STATUSES = ["ENQUIRY", "CONFIRMED", "IN_HOUSE", "CHECKED_OUT", "CANCELLED", "NO_SHOW", "ATTENTION"] as const;
@@ -24,7 +26,31 @@ export type FinderParams = {
   from: string | null;
   to: string | null;
   sort: FinderSort;
+  /** Room number as typed (matched loosely — see `roomKey`). */
+  room: string | null;
+  /** Room category NAME — names, not ids, so it works across "All properties". */
+  roomType: string | null;
 };
+
+/**
+ * Loose key for a room number: case, spaces, hyphens and dots ignored, so
+ * reception can type "3f3" or "3F 3" for room "3F-3".
+ */
+export function roomKey(n: string): string {
+  return n.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/**
+ * Which of `rooms` the typed text means: exact loose match first ("GF-1" must not
+ * also pull "GF-10"); if none, any room whose key contains the text.
+ */
+export function matchRoomIds(rooms: { id: string; number: string }[], typed: string): string[] {
+  const k = roomKey(typed);
+  if (!k) return [];
+  const exact = rooms.filter((r) => roomKey(r.number) === k);
+  if (exact.length > 0) return exact.map((r) => r.id);
+  return rooms.filter((r) => roomKey(r.number).includes(k)).map((r) => r.id);
+}
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const pick = <T extends string>(v: string | undefined, allowed: readonly T[], fallback: T): T =>
@@ -47,6 +73,8 @@ export function parseFinderParams(
     from: from && to && from > to ? to : from,
     to: from && to && from > to ? from : to,
     sort: pick(sp.sort, FINDER_SORTS, defaultSort),
+    room: sp.room && sp.room.trim() !== "" ? sp.room.trim().slice(0, 20) : null,
+    roomType: sp.rtype && sp.rtype.trim() !== "" ? sp.rtype.trim().slice(0, 60) : null,
   };
 }
 

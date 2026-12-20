@@ -36,6 +36,7 @@ import { tailAllocations } from "./domain/allocations";
 import { preTaxRatePaise } from "./domain/pricing";
 import { restatePastSnapshots } from "@/features/analytics/night-audit";
 import { freeRoomIdsFor, findFreeRooms, type RoomFinder } from "./availability";
+import { findExtensionBlockers, describeBlockers, type BlockerFinder } from "./extension-blockers";
 import {
   assertBookingDatesValid,
   bookingAttempt,
@@ -218,6 +219,19 @@ export async function extendStay(input: unknown): Promise<Result<MoveResult>> {
     const tail = tailAllocations(r.allocations, r.checkOutDate);
     const roomIds = tail.map((a) => a.roomId);
     const roomLabel = tail.map((a) => a.room?.number).filter(Boolean).join(", ");
+    // Extend INTO another room (FR-EX-2): only when it differs from the current one.
+    const intoRoomId = data.toRoomId && !roomIds.includes(data.toRoomId) ? data.toRoomId : undefined;
+    if (intoRoomId && tail.length !== 1) {
+      throw new DomainError(ErrorCode.VALIDATION_FAILED, "Group bookings extend in their own rooms.", {
+        publicMessage: "A booking with several rooms can only be extended in its own rooms. Move one room first, then extend.",
+      });
+    }
+    // Property-local today: an overstaying guest whose added nights start today
+    // (or earlier) physically changes room now, so the room statuses flip now.
+    const todayStr = r.property.timezone
+      ? new Date().toLocaleDateString("en-CA", { timeZone: r.property.timezone })
+      : new Date().toISOString().slice(0, 10);
+    const movesNow = r.status === "IN_HOUSE" && r.checkOutDate.getTime() <= new Date(`${todayStr}T00:00:00.000Z`).getTime();
 
     // An extension is routinely agreed at a DIFFERENT nightly rate. That rate
     // applies to the added nights and to everything posted from here on — never
@@ -255,11 +269,46 @@ export async function extendStay(input: unknown): Promise<Result<MoveResult>> {
             // and wrongly refuse the extension. The own allocations end exactly at
             // oldCheckOut, so they don't overlap the added slice; a plain endDate update
             // then extends them without touching the already-stayed nights.
-            const free = await freeRoomIdsFor(tx as unknown as RoomFinder, r.propertyId, roomIds, r.checkOutDate, newCheckOut);
-            for (const roomId of roomIds) {
-              if (!free.has(roomId)) throw new DomainError(ErrorCode.ROOM_UNAVAILABLE, "A room isn't free for the added nights.", { publicMessage: `Room ${roomLabel || "this booking"} isn't free for the added nights.` });
+            let nightsRoomLabel = roomLabel;
+            if (intoRoomId) {
+              // The added nights go in ANOTHER room as their own segment; the
+              // current room keeps the nights already booked and ends at the old
+              // check-out, freeing it for whoever booked it next (FR-EX-2).
+              const [target] = await findFreeRooms(tx as unknown as RoomFinder, {
+                propertyId: r.propertyId, roomIds: [intoRoomId], checkInDate: r.checkOutDate, checkOutDate: newCheckOut,
+              });
+              if (!target) {
+                throw new DomainError(ErrorCode.ROOM_UNAVAILABLE, "Target room isn't free for the added nights.", {
+                  publicMessage: "The room you picked isn't free for the added nights any more — pick another.",
+                });
+              }
+              await tx.roomAllocation.create({
+                data: { propertyId: r.propertyId, reservationId: r.id, roomId: target.id, startDate: r.checkOutDate, endDate: newCheckOut },
+              });
+              nightsRoomLabel = target.number;
+              if (movesNow) {
+                const fromRoomId = tail[0]!.roomId;
+                await tx.room.updateMany({ where: { id: fromRoomId }, data: { status: "HOUSEKEEPING" } });
+                await tx.room.updateMany({ where: { id: target.id }, data: { status: "OCCUPIED" } });
+                await emitEvent(tx, { type: "RoomStatusChanged", aggregateId: fromRoomId, propertyId: r.propertyId, payload: { to: "HOUSEKEEPING", reason: "extend-into-room" } });
+                await emitEvent(tx, { type: "RoomStatusChanged", aggregateId: target.id, propertyId: r.propertyId, payload: { to: "OCCUPIED", reason: "extend-into-room" } });
+              }
+            } else {
+              const free = await freeRoomIdsFor(tx as unknown as RoomFinder, r.propertyId, roomIds, r.checkOutDate, newCheckOut);
+              const blocked = roomIds.filter((id) => !free.has(id));
+              if (blocked.length > 0) {
+                // Name WHO holds the room (client, 20 Dec 2026) — a bare "isn't free"
+                // left reception guessing, and Move refused too.
+                const blockers = await findExtensionBlockers(tx as unknown as BlockerFinder, {
+                  roomIds: blocked, reservationId: r.id, from: r.checkOutDate, to: newCheckOut,
+                });
+                throw new DomainError(ErrorCode.ROOM_UNAVAILABLE, "A room isn't free for the added nights.", {
+                  publicMessage: describeBlockers(roomLabel || "this booking", blockers),
+                  details: { blockers: blockers.map((b) => (b.kind === "booking" ? b.code : "block")) },
+                });
+              }
+              await tx.roomAllocation.updateMany({ where: { id: { in: tail.map((a) => a.id) } }, data: { endDate: newCheckOut } });
             }
-            await tx.roomAllocation.updateMany({ where: { id: { in: tail.map((a) => a.id) } }, data: { endDate: newCheckOut } });
             await tx.reservation.updateMany({
               where: { id: r.id },
               // The extension's rate becomes the booking's going-forward rate, so
@@ -300,7 +349,7 @@ export async function extendStay(input: unknown): Promise<Result<MoveResult>> {
                   businessDate,
                   revision: nextRoomRevision(existing, businessDate),
                   postedById: user.userId,
-                  description: `Room ${roomLabel} · night (extended)`.trim(),
+                  description: `Room ${nightsRoomLabel} · night (extended)`.trim(),
                 })));
             }
 
@@ -319,13 +368,13 @@ export async function extendStay(input: unknown): Promise<Result<MoveResult>> {
               });
             }
 
-            await emitEvent(tx, { type: "ReservationModified", aggregateId: r.id, propertyId: r.propertyId, payload: { checkOutDate: newCheckOut, extended: true, ratePaise: extensionRatePaise, extensionSource } });
+            await emitEvent(tx, { type: "ReservationModified", aggregateId: r.id, propertyId: r.propertyId, payload: { checkOutDate: newCheckOut, extended: true, ratePaise: extensionRatePaise, extensionSource, ...(intoRoomId ? { intoRoomId } : {}) } });
             await writeAudit(tx, {
               action: "reservation:extend", entityType: "Reservation", entityId: r.id, propertyId: r.propertyId,
               before: { checkOutDate: r.checkOutDate, ratePaise: r.ratePaise },
-              after: { checkOutDate: newCheckOut, nights, ratePaise: extensionRatePaise, extensionSource, ...(data.paid ? { paid: { amountPaise: data.paid.amountPaise, mode: data.paid.mode, via: data.paid.via ?? null } } : {}) },
+              after: { checkOutDate: newCheckOut, nights, ratePaise: extensionRatePaise, extensionSource, ...(intoRoomId ? { intoRoomId } : {}), ...(data.paid ? { paid: { amountPaise: data.paid.amountPaise, mode: data.paid.mode, via: data.paid.via ?? null } } : {}) },
             });
-            return { id: r.id, status: r.status, roomId: roomIds[0]! };
+            return { id: r.id, status: r.status, roomId: intoRoomId ?? roomIds[0]! };
           },
           { isolationLevel: "Serializable", maxWait: 10_000, timeout: 15_000 },
         ),
@@ -495,7 +544,9 @@ export async function reallocateRoom(input: unknown): Promise<Result<MoveResult>
     const todayDate = new Date(`${todayStr}T00:00:00.000Z`);
     if (todayDate.getTime() >= r.checkOutDate.getTime()) {
       throw new DomainError(ErrorCode.VALIDATION_FAILED, "No remaining nights to move.", {
-        publicMessage: "This stay has no remaining nights to move — extend the stay first.",
+        // Point at the one action that works: Extend stay can now put the added
+        // nights in another room (FR-EX-2), which is what "move" meant here.
+        publicMessage: "This stay has no nights left to move. To keep the guest longer in a different room, use Extend stay and pick the new room there.",
       });
     }
     // Never earlier than the moved segment's own start: a split stay's later room

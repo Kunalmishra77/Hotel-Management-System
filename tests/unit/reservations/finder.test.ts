@@ -8,12 +8,12 @@ import { addDays, finderPresets, parseFinderParams } from "@/features/reservatio
 
 describe("parseFinderParams", () => {
   it("defaults: given property, any status, newest first, no dates", () => {
-    expect(parseFinderParams({}, { prop: "p1" })).toEqual({ prop: "p1", status: null, dateField: "arrival", from: null, to: null, sort: "newest" });
+    expect(parseFinderParams({}, { prop: "p1" })).toEqual({ prop: "p1", status: null, dateField: "arrival", from: null, to: null, sort: "newest", room: null, roomType: null });
   });
 
   it("keeps valid values and ignores junk", () => {
     const p = parseFinderParams({ prop: "all", status: "IN_HOUSE", bdate: "departure", bfrom: "2026-10-01", bto: "2026-10-31", sort: "guest" }, { prop: "p1" });
-    expect(p).toEqual({ prop: "all", status: "IN_HOUSE", dateField: "departure", from: "2026-10-01", to: "2026-10-31", sort: "guest" });
+    expect(p).toEqual({ prop: "all", status: "IN_HOUSE", dateField: "departure", from: "2026-10-01", to: "2026-10-31", sort: "guest", room: null, roomType: null });
     const junk = parseFinderParams({ status: "DROP TABLE", bdate: "x", bfrom: "29/10/2026", sort: "?" }, { prop: "p1" });
     expect(junk).toMatchObject({ status: null, dateField: "arrival", from: null, sort: "newest" });
   });
