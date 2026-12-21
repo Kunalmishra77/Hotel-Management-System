@@ -168,7 +168,8 @@ export async function correctRoomRate(input: unknown): Promise<Result<{ reversed
     // the requested window. `toNight` is exclusive so the window reads like a stay.
     const inWindow = (d: Date): boolean =>
       (!data.fromNight || dateKey(d) >= dateKey(data.fromNight)) &&
-      (!data.toNight || dateKey(d) < dateKey(data.toNight));
+      (!data.toNight || dateKey(d) < dateKey(data.toNight)) &&
+      (!data.onlyNights || data.onlyNights.includes(dateKey(d)));
     const activeRoom = activeLines(lines)
       .filter((l) => l.type === "ROOM" && inWindow(l.businessDate))
       .sort((a, b) => a.businessDate.getTime() - b.businessDate.getTime());
@@ -230,6 +231,7 @@ export async function correctRoomRate(input: unknown): Promise<Result<{ reversed
             nights, reversed: activeRoom.length,
             fromNight: data.fromNight ? dateKey(data.fromNight) : null,
             toNight: data.toNight ? dateKey(data.toNight) : null,
+            ...(data.onlyNights ? { onlyNights: data.onlyNights } : {}),
           },
         });
         return { reversed: activeRoom.length, nights, lineId: lastLineId };

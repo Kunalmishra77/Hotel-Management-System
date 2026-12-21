@@ -33,6 +33,7 @@ import {
   type BillingPostTx, type BillingBulkTx } from "@/features/billing";
 import { nights as computeNights } from "./domain/nights";
 import { tailAllocations } from "./domain/allocations";
+import { stayChannels, ALL_CHANNELS } from "./domain/stay-channels";
 import { preTaxRatePaise } from "./domain/pricing";
 import { restatePastSnapshots } from "@/features/analytics/night-audit";
 import { freeRoomIdsFor, findFreeRooms, type RoomFinder } from "./availability";
@@ -401,7 +402,7 @@ export async function setRoomRate(input: unknown): Promise<Result<{ id: string; 
 
     const r = await client.reservation.findFirst({
       where: { id: data.reservationId },
-      select: { id: true, propertyId: true, status: true, ratePaise: true, checkInDate: true, checkOutDate: true, property: { select: { state: true } }, folio: { select: { id: true } } },
+      select: { id: true, propertyId: true, status: true, source: true, ratePaise: true, checkInDate: true, checkOutDate: true, extensions: { select: { fromDate: true, toDate: true, source: true } }, property: { select: { state: true } }, folio: { select: { id: true } } },
     });
     if (!r) throw new NotFoundError("Reservation not found.");
     authorize(user, "reservation:modify", r.propertyId);
@@ -410,6 +411,24 @@ export async function setRoomRate(input: unknown): Promise<Result<{ id: string; 
         publicMessage: "This booking's room rate can't be edited.",
       });
     }
+
+    // Nights sold through more than one channel (FR-RT-1): never guess which ones
+    // the new rate is for — re-pricing the prepaid OTA night too broke its bill.
+    const channels = stayChannels(r.source, r.extensions, r.checkInDate, r.checkOutDate);
+    const mixed = channels.length > 1;
+    if (mixed && !data.channel && !data.fromNight && !data.toNight) {
+      const msg = "This stay has nights from more than one channel. Choose which nights the new rate is for.";
+      throw new DomainError(ErrorCode.VALIDATION_FAILED, msg, { publicMessage: msg });
+    }
+    const scoped = data.channel && data.channel !== ALL_CHANNELS ? channels.find((c) => c.source === data.channel) : undefined;
+    if (data.channel && data.channel !== ALL_CHANNELS && !scoped) {
+      const msg = "This stay has no nights from that channel — reload the page and choose again.";
+      throw new DomainError(ErrorCode.VALIDATION_FAILED, msg, { publicMessage: msg });
+    }
+    const onlyNights = scoped?.nights;
+    // The booking's own rate is what LATER nights are billed at, so a channel's
+    // correction moves it only when that channel holds the stay's last night.
+    const updatesBookingRate = !onlyNights || onlyNights.includes(channels.flatMap((c) => c.nights).sort().at(-1)!);
 
     // The booking's stored rate is PRE-TAX (glossary): back the tax out of a
     // GST-inclusive figure, otherwise the entered rate IS the taxable unit.
@@ -428,6 +447,7 @@ export async function setRoomRate(input: unknown): Promise<Result<{ id: string; 
         reason: "room rate edited",
         fromNight: data.fromNight,
         toNight: data.toNight,
+        onlyNights,
       });
       if (!res.ok && res.error.code !== ErrorCode.VALIDATION_FAILED) {
         throw new DomainError(res.error.code, res.error.message, { publicMessage: res.error.message });
@@ -437,7 +457,7 @@ export async function setRoomRate(input: unknown): Promise<Result<{ id: string; 
     let postedNights = 0;
     await withReservationContext(user, () =>
       client.$transaction(async (tx) => {
-        await tx.reservation.updateMany({ where: { id: r.id }, data: { ratePaise: preTaxPaise } });
+        if (updatesBookingRate) await tx.reservation.updateMany({ where: { id: r.id }, data: { ratePaise: preTaxPaise } });
 
         // A CHECKED-OUT stay will never accrue nights again (no night audit, no
         // check-out), so any stayed night with no active room charge — typically an
@@ -452,7 +472,7 @@ export async function setRoomRate(input: unknown): Promise<Result<{ id: string; 
           });
           const posted = activeRoomNightKeys(lines);
           const inWindow = (d: Date): boolean =>
-            (!data.fromNight || folioDateKey(d) >= folioDateKey(data.fromNight)) && (!data.toNight || folioDateKey(d) < folioDateKey(data.toNight));
+            (!data.fromNight || folioDateKey(d) >= folioDateKey(data.fromNight)) && (!data.toNight || folioDateKey(d) < folioDateKey(data.toNight)) && (!onlyNights || onlyNights.includes(folioDateKey(d)));
           const missing = stayNights(r.checkInDate, r.checkOutDate).filter((night) => !posted.has(folioDateKey(night)) && inWindow(night));
           await postRoomChargesTx(tx as unknown as BillingBulkTx, missing.map((night) => ({
             folioId, propertyId: r.propertyId, propertyState: r.property!.state, ratePaise: preTaxPaise,
@@ -464,7 +484,7 @@ export async function setRoomRate(input: unknown): Promise<Result<{ id: string; 
         await emitEvent(tx, { type: "ReservationModified", aggregateId: r.id, propertyId: r.propertyId, payload: { ratePaise: preTaxPaise, rateEdited: true } });
         await writeAudit(tx, {
           action: "reservation:set-rate", entityType: "Reservation", entityId: r.id, propertyId: r.propertyId,
-          before: { ratePaise: r.ratePaise }, after: { ratePaise: preTaxPaise, gstMode: data.gstMode, postedNights },
+          before: { ratePaise: r.ratePaise }, after: { ratePaise: updatesBookingRate ? preTaxPaise : r.ratePaise, nightRatePaise: preTaxPaise, gstMode: data.gstMode, postedNights, ...(data.channel ? { channel: data.channel } : {}) },
         });
       }, { maxWait: 10_000, timeout: 30_000 }),
     );

@@ -22,6 +22,8 @@ import type { FolioInvoiceView } from "../queries";
 import { BillPartsCard } from "./bill-parts-card";
 import { addAddOnToReservation } from "@/features/add-ons/actions";
 import { setRoomRate } from "@/features/reservations/move-actions";
+import { RateChannelPicker } from "@/features/reservations/components/rate-channel-picker";
+import type { StayChannel } from "@/features/reservations/domain/stay-channels";
 import { gstBpsForCharge } from "@/lib/constants/gst";
 import type { FolioView } from "../queries";
 
@@ -57,6 +59,7 @@ export function FolioScreen({
   addOns = [],
   stay,
   company = null,
+  rateChannels = [],
 }: {
   folio: FolioView;
   guestName: string;
@@ -65,6 +68,8 @@ export function FolioScreen({
   reservationId?: string;
   addOns?: AddOnOption[];
   stay?: FolioStay;
+  /** The stay's nights by channel — two or more → "Fix room rate" asks which nights. */
+  rateChannels?: StayChannel[];
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -295,16 +300,17 @@ export function FolioScreen({
         <RoomRateForm
           pending={pending}
           hasRoomCharge={hasRoomCharge}
+          channels={reservationId ? rateChannels : []}
           // A booking's folio goes through the booking's rate action: it re-prices the
           // posted nights AND the booking's rate, so later nights (extend, night
           // audit, check-out) use it too. Correcting only the bill left the booking
           // at the old rate — an extension then billed ₹5,000 next to ₹6,000 nights.
           // It also posts the nights of a stay saved at ₹0. A direct-sale folio
           // (no booking) re-prices its lines only.
-          onSubmit={(rate, gstMode) =>
+          onSubmit={(rate, gstMode, channel) =>
             run(() =>
               reservationId
-                ? setRoomRate({ reservationId, newRatePaise: toPaise(rate), gstMode })
+                ? setRoomRate({ reservationId, newRatePaise: toPaise(rate), gstMode, ...(channel ? { channel } : {}) })
                 : correctRoomRate({ folioId: folio.id, newUnitPaise: toPaise(rate), gstMode, reason: "room rate correction" }),
             )
           }
@@ -349,7 +355,9 @@ export function FolioScreen({
   );
 }
 
-function RoomRateForm({ onSubmit, onCancel, pending, hasRoomCharge }: { onSubmit: (ratePerNight: number, gstMode: "inclusive" | "exclusive") => void; onCancel: () => void; pending: boolean; hasRoomCharge: boolean }) {
+function RoomRateForm({ onSubmit, onCancel, pending, hasRoomCharge, channels }: { onSubmit: (ratePerNight: number, gstMode: "inclusive" | "exclusive", channel?: string) => void; onCancel: () => void; pending: boolean; hasRoomCharge: boolean; channels: StayChannel[] }) {
+  const [channel, setChannel] = useState("");
+  const needsChannel = channels.length > 1;
   const [rate, setRate] = useState(0);
   const [gstMode, setGstMode] = useState<"inclusive" | "exclusive">("exclusive");
   return (
@@ -372,8 +380,9 @@ function RoomRateForm({ onSubmit, onCancel, pending, hasRoomCharge }: { onSubmit
           Rate includes GST
         </label>
       </div>
+      <RateChannelPicker channels={channels} value={channel} onChange={setChannel} name="roomrate-channel" />
       <div className="flex gap-2">
-        <Button size="lg" disabled={pending || rate <= 0} onClick={() => onSubmit(rate, gstMode)} data-testid="roomrate-submit">Apply correct rate</Button>
+        <Button size="lg" disabled={pending || rate <= 0 || (needsChannel && !channel)} onClick={() => onSubmit(rate, gstMode, needsChannel ? channel : undefined)} data-testid="roomrate-submit">Apply correct rate</Button>
         <Button size="lg" variant="outline" onClick={onCancel}>Cancel</Button>
       </div>
     </CardContent></Card>

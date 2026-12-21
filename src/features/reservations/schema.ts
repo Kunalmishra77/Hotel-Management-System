@@ -350,6 +350,12 @@ export const setRoomRateSchema = z.object({
   gstMode: z.enum(["inclusive", "exclusive"]).default("exclusive"),
   fromNight: dateInput.optional(),
   toNight: dateInput.optional(),
+  /**
+   * Stay sold through more than one channel (OTA night + direct extension): the
+   * channel whose nights get this rate, or "ALL". Required there unless a night
+   * window is given, so a prepaid OTA night is never re-priced by accident.
+   */
+  channel: z.string().min(1).max(40).optional(),
 });
 export type SetRoomRateInput = z.infer<typeof setRoomRateSchema>;
 

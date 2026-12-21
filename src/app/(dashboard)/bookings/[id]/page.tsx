@@ -27,6 +27,7 @@ import { CompanyCreditCard } from "@/features/reservations/components/company-cr
 import { getCompanyCredit } from "@/features/reservations/company-credit";
 import { TransferPropertyCard } from "@/features/reservations/components/transfer-property-card";
 import { RelocatePropertyCard } from "@/features/reservations/components/relocate-property-card";
+import { stayChannels } from "@/features/reservations/domain/stay-channels";
 import { MoveRoomCard } from "@/features/reservations/components/move-room-card";
 import { listProperties } from "@/features/properties/queries";
 import { CancelBookingButton } from "@/features/reservations/components/cancel-booking-button";
@@ -300,6 +301,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
               currentRatePaise={r.ratePaise}
               stayFrom={r.checkInDate.toISOString().slice(0, 10)}
               stayTo={r.checkOutDate.toISOString().slice(0, 10)}
+              channels={stayChannels(r.source, extensions.map((e) => ({ fromDate: new Date(e.from), toDate: new Date(e.to), source: e.source })), r.checkInDate, r.checkOutDate)}
             />
           ) : null}
 

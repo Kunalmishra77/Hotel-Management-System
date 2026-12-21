@@ -70,6 +70,8 @@ export const correctRoomRateSchema = z.object({
   reason: z.string().max(300).optional(),
   fromNight: z.coerce.date().optional(),
   toNight: z.coerce.date().optional(),
+  /** Re-price only these nights (yyyy-mm-dd) — e.g. one channel's nights of a mixed stay. */
+  onlyNights: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
 });
 export type CorrectRoomRateInput = z.infer<typeof correctRoomRateSchema>;
 

@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { requirePermission } from "@/lib/auth/guard";
 import { db } from "@/lib/db";
-import { getReservation } from "@/features/reservations/queries";
+import { getReservation, listStayExtensions } from "@/features/reservations/queries";
+import { stayChannels } from "@/features/reservations/domain/stay-channels";
 import { getFolio } from "@/features/billing/queries";
 import { getCompanyCredit } from "@/features/reservations/company-credit";
 import { listActiveAddOns } from "@/features/add-ons/queries";
@@ -44,11 +45,12 @@ export default async function FolioPage({ params }: { params: Promise<{ id: stri
 
   const folio = await getFolio(user, folioRow.id);
   if (!folio) notFound();
-  const [addOns, company, payouts] = await Promise.all([
+  const [addOns, company, payouts, extensions] = await Promise.all([
     listActiveAddOns(folioRow.propertyId),
     getCompanyCredit(user, id),
     // What the OTA remits after its commission — owner/accounts only (financial).
     hasPermission(user, "report:view-financial") ? otaPayoutForStay(user, id) : Promise.resolve([]),
+    listStayExtensions(user, id),
   ]);
   return (
     <>
@@ -57,6 +59,7 @@ export default async function FolioPage({ params }: { params: Promise<{ id: stri
         guestName={reservation.guestName}
         reservationId={id}
         company={company}
+        rateChannels={stayChannels(reservation.source, extensions, reservation.checkInDate, reservation.checkOutDate)}
         addOns={addOns.map((a) => ({ id: a.id, name: a.name, pricePaise: a.pricePaise }))}
         stay={{
           code: reservation.code,

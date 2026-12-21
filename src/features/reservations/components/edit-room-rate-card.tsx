@@ -21,6 +21,8 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { setRoomRate } from "../move-actions";
 import { formatINR } from "@/lib/utils";
+import { RateChannelPicker } from "./rate-channel-picker";
+import type { StayChannel } from "../domain/stay-channels";
 
 /** The night AFTER `iso` — turns an inclusive last night into an exclusive bound. */
 function nightAfter(iso: string): string {
@@ -34,6 +36,7 @@ export function EditRoomRateCard({
   currentRatePaise,
   stayFrom,
   stayTo,
+  channels = [],
 }: {
   reservationId: string;
   currentRatePaise: number;
@@ -41,7 +44,11 @@ export function EditRoomRateCard({
   stayFrom?: string;
   /** Check-out date (exclusive) — bounds the date pickers. */
   stayTo?: string;
+  /** The stay's nights by channel; two or more → staff say which ones to re-price. */
+  channels?: StayChannel[];
 }) {
+  const [channel, setChannel] = useState("");
+  const needsChannel = channels.length > 1;
   const [rate, setRate] = useState("");
   const [gstMode, setGstMode] = useState<"inclusive" | "exclusive">("exclusive");
   const [wholeStay, setWholeStay] = useState(true);
@@ -66,7 +73,7 @@ export function EditRoomRateCard({
         reservationId,
         newRatePaise: Math.round(Number(rate) * 100),
         gstMode,
-        ...(wholeStay ? {} : { fromNight, toNight: nightAfter(toLast) }),
+        ...(wholeStay ? (needsChannel ? { channel } : {}) : { fromNight, toNight: nightAfter(toLast) }),
       });
       if (!res.ok) { setError(res.error.message); return; }
       setDone(formatINR(res.data.newRatePaise));
@@ -105,6 +112,7 @@ export function EditRoomRateCard({
             Only part of the stay
           </label>
         </div>
+        {wholeStay && <RateChannelPicker channels={channels} value={channel} onChange={setChannel} name="edit-rate-channel" />}
         {!wholeStay && (
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1.5">
@@ -132,7 +140,7 @@ export function EditRoomRateCard({
             <Label htmlFor="edit-rate">New rate per night (₹)</Label>
             <Input id="edit-rate" type="number" inputMode="decimal" step="0.01" min={0} value={rate} onChange={(e) => setRate(e.target.value)} placeholder="e.g. 2500" className="w-44" data-testid="edit-rate" />
           </div>
-          <Button type="button" onClick={submit} disabled={pending || !rate || Number(rate) <= 0 || !windowReady} data-testid="edit-rate-submit">
+          <Button type="button" onClick={submit} disabled={pending || !rate || Number(rate) <= 0 || !windowReady || (wholeStay && needsChannel && !channel)} data-testid="edit-rate-submit">
             {pending ? "Saving…" : "Save rate"}
           </Button>
         </div>
