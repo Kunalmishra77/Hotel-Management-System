@@ -15,6 +15,7 @@ import { DomainError, ErrorCode, NotFoundError } from "@/lib/errors";
 import { toResult, type Result } from "@/lib/result";
 import { revalidatePath } from "next/cache";
 import { splitSumsTo } from "./domain/money";
+import { resolveReceivedAt } from "./domain/payment-date";
 import { folioBalance, refundWithinNetPaid } from "./domain/balance";
 import { billingDb, loadFolioContext, withBillingContext } from "./internal";
 import { recordPaymentSchema, refundSchema, moveFolioCreditSchema, correctPaymentSchema } from "./schema";
@@ -35,6 +36,9 @@ export async function recordPayment(input: unknown): Promise<Result<PaymentResul
     if (data.expectedTotalPaise != null && !splitSumsTo(data.tenders.map((t) => t.amountPaise), data.expectedTotalPaise)) {
       throw new DomainError(ErrorCode.SPLIT_MISMATCH);
     }
+    const when = resolveReceivedAt(data.receivedOn);
+    if (!when.ok) throw new DomainError(ErrorCode.VALIDATION_FAILED, when.message, { publicMessage: when.message });
+    const receivedAt = when.receivedAt;
 
     const batchId = randomUUID();
     return withBillingContext(user, () =>
@@ -50,6 +54,7 @@ export async function recordPayment(input: unknown): Promise<Result<PaymentResul
               settlementBatchId: batchId,
               isRefund: false,
               receivedById: user.userId,
+              ...(receivedAt ? { receivedAt } : {}),
             },
           });
         }
@@ -60,7 +65,7 @@ export async function recordPayment(input: unknown): Promise<Result<PaymentResul
           propertyId: ctx.propertyId,
           payload: { folioId: data.folioId, settlementBatchId: batchId, tenders: data.tenders.map((t) => ({ mode: t.mode, amountPaise: t.amountPaise })) },
         });
-        await writeAudit(tx, { action: "payment:record", entityType: "Folio", entityId: data.folioId, propertyId: ctx.propertyId, after: { settlementBatchId: batchId, totalPaise: total } });
+        await writeAudit(tx, { action: "payment:record", entityType: "Folio", entityId: data.folioId, propertyId: ctx.propertyId, after: { settlementBatchId: batchId, totalPaise: total, ...(receivedAt ? { backDatedTo: data.receivedOn } : {}) } });
         return { batchId, totalPaise: total };
       }),
     );

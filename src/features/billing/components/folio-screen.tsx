@@ -331,7 +331,7 @@ export function FolioScreen({
       {mode === "charge" && <ChargeForm pending={pending} onSubmit={(type, desc, unitPaise) => run(() => postFolioCharge({ folioId: folio.id, type, description: desc, unitPaise }))} onCancel={() => setMode("none")} />}
       {mode === "discount" && <DiscountForm pending={pending} onSubmit={(reason, rupeeAmt) => run(() => applyDiscount({ folioId: folio.id, reason, amountPaise: toPaise(rupeeAmt), mode: "FINANCIAL" }))} onCancel={() => setMode("none")} />}
       {mode === "addon" && reservationId && <AddOnForm addOns={addOns} pending={pending} onSubmit={(addOnId, qty) => run(() => addAddOnToReservation({ reservationId, addOnId, quantity: qty }))} onCancel={() => setMode("none")} />}
-      {mode === "pay" && <PaymentForm balancePaise={folio.balancePaise} pending={pending} onSubmit={(tenders) => run(() => recordPayment({ folioId: folio.id, tenders, expectedTotalPaise: tenders.reduce((s, t) => s + t.amountPaise, 0) }))} onCancel={() => setMode("none")} />}
+      {mode === "pay" && <PaymentForm balancePaise={folio.balancePaise} pending={pending} onSubmit={(tenders, receivedOn) => run(() => recordPayment({ folioId: folio.id, tenders, expectedTotalPaise: tenders.reduce((s, t) => s + t.amountPaise, 0), receivedOn }))} onCancel={() => setMode("none")} />}
 
       {mode === "none" && (
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
@@ -494,7 +494,7 @@ function DiscountForm({ onSubmit, onCancel, pending }: { onSubmit: (reason: stri
   );
 }
 
-function PaymentForm({ balancePaise, onSubmit, onCancel, pending }: { balancePaise: number; onSubmit: (t: Tender[]) => void; onCancel: () => void; pending: boolean }) {
+function PaymentForm({ balancePaise, onSubmit, onCancel, pending }: { balancePaise: number; onSubmit: (t: Tender[], receivedOn: string) => void; onCancel: () => void; pending: boolean }) {
   // No default mode: a pre-selected "UPI" was silently accepted for cash/card
   // payments and recorded the wrong mode. Staff enter the amount, then must pick
   // the mode explicitly — Confirm stays disabled until every tender has one.
@@ -502,8 +502,20 @@ function PaymentForm({ balancePaise, onSubmit, onCancel, pending }: { balancePai
   const total = tenders.reduce((s, t) => s + t.amountPaise, 0);
   const remaining = balancePaise - total;
   const missingMode = tenders.some((t) => t.amountPaise > 0 && !t.mode);
+  // Payment date (FR-8a): defaults to today (IST); reception can pick an earlier
+  // day for a guest who paid late at night and was entered next morning.
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const [receivedOn, setReceivedOn] = useState(today);
+  const badDate = !receivedOn || receivedOn > today;
   return (
     <Card><CardContent className="space-y-3 p-4">
+      <div className="space-y-1">
+        <Label htmlFor="payment-date" className="text-xs text-muted-foreground">Payment date</Label>
+        <Input id="payment-date" type="date" max={today} value={receivedOn} onChange={(e) => setReceivedOn(e.target.value)} className="w-full" data-testid="payment-date" />
+        {receivedOn && receivedOn < today && (
+          <p className="text-xs text-amber-600" data-testid="payment-date-past">Recorded as received on {new Date(`${receivedOn}T00:00:00Z`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" })}.</p>
+        )}
+      </div>
       {/* Stacked, each full-width: the actions rail is only ~1/3 of the page, so a
           side-by-side mode+amount squeezed the amount box and clipped large totals
           (e.g. ₹7,051.2 showed as "705"). Amount first, then the mode. */}
@@ -545,7 +557,7 @@ function PaymentForm({ balancePaise, onSubmit, onCancel, pending }: { balancePai
       <div className="flex gap-2">
         {/* Partial payments / deposits are allowed — any positive amount; the balance
             simply updates. (Previously this forced an exact full settlement.) */}
-        <Button size="lg" disabled={pending || total <= 0 || missingMode} onClick={() => onSubmit(tenders.filter((t) => t.amountPaise > 0))} data-testid="confirm-payment">Confirm</Button>
+        <Button size="lg" disabled={pending || total <= 0 || missingMode || badDate} onClick={() => onSubmit(tenders.filter((t) => t.amountPaise > 0), receivedOn)} data-testid="confirm-payment">Confirm</Button>
         <Button size="lg" variant="outline" onClick={onCancel}>Cancel</Button>
       </div>
     </CardContent></Card>

@@ -80,6 +80,8 @@ export const recordPaymentSchema = z.object({
   tenders: z.array(z.object({ mode: paymentMode, amountPaise: positivePaise, reference: z.string().max(100).optional() })).min(1),
   // When given, the tenders MUST sum to it (the take-payment "remaining → 0" gate, AC-8/9).
   expectedTotalPaise: positivePaise.optional(),
+  // Day the money came in (property-local yyyy-mm-dd); omitted = today (FR-8a).
+  receivedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>;
 
