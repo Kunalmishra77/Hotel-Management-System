@@ -45,6 +45,12 @@ const VISA_TYPES = ["e-Tourist Visa", "Tourist Visa", "e-Business Visa", "Busine
 const PURPOSES = ["Tourism", "Business", "Medical treatment", "Conference / Event", "Employment", "Study", "Visiting family / friends", "Transit", "Other"];
 /** Nationals who need no visa for India — the visa fields don't apply. */
 const VISA_EXEMPT = new Set(["Nepal", "Bhutan"]);
+/**
+ * Visa types with no visa dates to record (client, 23 Dec 2026): an OCI card is
+ * lifelong, and Nepal/Bhutan nationals need no visa — the date fields are hidden
+ * and never sent, instead of asking for an expiry that doesn't exist.
+ */
+const NO_VISA_DATES = new Set(["OCI Card holder", "Not required (Nepal / Bhutan)"]);
 
 /** "norway" / "NORWAY" → "Norway" (the list's own spelling), else as typed. */
 function canonicalCountry(v: string | null | undefined): string {
@@ -66,10 +72,10 @@ function problems(f: Fields): string[] {
   if (f.passportIssueDate && f.passportIssueDate > today) out.push("Passport issue date can't be in the future.");
   if (f.passportIssueDate && f.passportExpiryDate && f.passportExpiryDate <= f.passportIssueDate) out.push("Passport expiry must be after its issue date.");
   if (f.passportExpiryDate && f.passportExpiryDate < today) out.push(`The passport expired on ${fmt(f.passportExpiryDate)} — check the date.`);
-  const visaNeeded = !VISA_EXEMPT.has(f.nationality) && f.visaType !== "Not required (Nepal / Bhutan)" && f.visaType !== "OCI Card holder";
+  const visaNeeded = !VISA_EXEMPT.has(f.nationality) && !NO_VISA_DATES.has(f.visaType);
   if (visaNeeded && !f.visaType) out.push("Pick the visa type.");
   if (visaNeeded && !f.visaExpiryDate) out.push("Enter the visa expiry date.");
-  if (f.visaIssueDate && f.visaExpiryDate && f.visaExpiryDate <= f.visaIssueDate) out.push("Visa expiry must be after its issue date.");
+  if (visaNeeded && f.visaIssueDate && f.visaExpiryDate && f.visaExpiryDate <= f.visaIssueDate) out.push("Visa expiry must be after its issue date.");
   if (!f.arrivalInIndiaDate) out.push("Enter the date the guest arrived in India.");
   if (f.arrivalInIndiaDate && f.arrivalInIndiaDate > today) out.push("Arrival in India can't be in the future.");
   if (!f.purposeOfVisit) out.push("Pick the purpose of visit.");
@@ -121,6 +127,7 @@ export function CFormStep({
     setF((prev) => ({ ...prev, [k]: e.target.value }));
   const issues = useMemo(() => problems(f), [f]);
   const visaApplies = !VISA_EXEMPT.has(f.nationality);
+  const visaDates = visaApplies && !NO_VISA_DATES.has(f.visaType);
 
   const save = () => {
     setTried(true);
@@ -138,8 +145,8 @@ export function CFormStep({
         passportIssueDate: orUndef(f.passportIssueDate),
         passportExpiryDate: orUndef(f.passportExpiryDate),
         visaType: orUndef(f.visaType),
-        visaIssueDate: orUndef(f.visaIssueDate),
-        visaExpiryDate: orUndef(f.visaExpiryDate),
+        visaIssueDate: visaDates ? orUndef(f.visaIssueDate) : undefined,
+        visaExpiryDate: visaDates ? orUndef(f.visaExpiryDate) : undefined,
         arrivalFromCity: orUndef(f.arrivalFromCity),
         arrivalFromCountry: orUndef(f.arrivalFromCountry),
         arrivalInIndiaDate: orUndef(f.arrivalInIndiaDate),
@@ -174,8 +181,14 @@ export function CFormStep({
         {visaApplies ? (
           <>
             <SelectField id="visa-type" label="Visa type *" value={f.visaType} onChange={set("visaType")} options={VISA_TYPES} />
-            <Field id="visa-issue" label="Visa issue date" type="date" value={f.visaIssueDate} onChange={set("visaIssueDate")} max={todayIst()} />
-            <Field id="visa-exp" label="Visa expiry *" type="date" value={f.visaExpiryDate} onChange={set("visaExpiryDate")} />
+            {visaDates ? (
+              <>
+                <Field id="visa-issue" label="Visa issue date" type="date" value={f.visaIssueDate} onChange={set("visaIssueDate")} max={todayIst()} />
+                <Field id="visa-exp" label="Visa expiry *" type="date" value={f.visaExpiryDate} onChange={set("visaExpiryDate")} />
+              </>
+            ) : f.visaType === "OCI Card holder" ? (
+              <p className="self-center text-xs text-muted-foreground" data-testid="cform-oci-note">OCI card is lifelong — no visa dates needed.</p>
+            ) : null}
           </>
         ) : (
           <p className="self-end text-xs text-muted-foreground sm:col-span-2">No visa needed for {f.nationality} nationals.</p>
