@@ -70,7 +70,7 @@ export function RoomChip({
       data-departing={departsToday(room) ? "true" : undefined}
       aria-label={`Room ${room.number}, ${room.categoryName}, ${departsToday(room) ? "Due out today" : STATUS_LABEL[room.status]}${
         room.blockedToday ? ", blocked" : ""
-      }${line ? `, ${line}` : ""}`}
+      }${line ? `, ${line}` : ""}${room.notCheckedOut ? ", previous guest not checked out" : ""}`}
       className={cn(
         "relative flex min-h-touch w-full flex-col items-start justify-center gap-0.5",
         "rounded-md border px-2.5 py-2 text-left text-sm font-semibold transition-colors",
@@ -85,6 +85,11 @@ export function RoomChip({
         <span className="truncate whitespace-nowrap text-[10px] font-normal opacity-80">{departsToday(room) ? "Due out" : STATUS_LABEL[room.status]}</span>
       </span>
       {line && <span className="w-full truncate text-[11px] font-normal text-foreground/80">{line}</span>}
+      {room.notCheckedOut && (
+        <span className="w-full truncate text-[10px] font-medium text-amber-700 dark:text-amber-300" data-testid={`room-not-checked-out-${room.number}`}>
+          ⚠ {room.notCheckedOut.guestName?.split(/\s+/)[0] ?? "Previous guest"} not checked out
+        </span>
+      )}
       {room.blockedToday && (
         <span
           aria-hidden="true"

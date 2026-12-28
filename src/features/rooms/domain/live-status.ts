@@ -38,6 +38,12 @@ export type RoomDay = {
   occupant: RoomAllocationFact | null;
   arrival: RoomAllocationFact | null;
   departingToday: boolean;
+  /**
+   * The previous guest whose stay ended today but was never checked out, while a
+   * new guest is already checked in to the room. The room is the new guest's —
+   * not "due out" — and reception still has to check the old guest out.
+   */
+  notCheckedOut: RoomAllocationFact | null;
   next: RoomAllocationFact | null;
 };
 
@@ -52,11 +58,15 @@ export function roomDay(allocs: RoomAllocationFact[], today: Date): RoomDay {
   // Due out today and not yet checked out: the allocation ended at today but the
   // guest is still in the room until check-out.
   const dueOut = inHouse.find((a) => a.endDate.getTime() === t && a.reservation.checkOutDate.getTime() === t) ?? null;
-  const occupant = inHouse.find(covers) ?? dueOut;
+  // A guest already checked in for tonight owns the room. Without this, a room
+  // whose previous guest was never checked out showed "Due out" against the NEW
+  // guest's name (GF-3, 27 Dec 2026: Manas not checked out, Masood checked in).
+  const staying = inHouse.find(covers) ?? null;
+  const occupant = staying ?? dueOut;
   const arrival = allocs.find((a) => a.reservation.status === "CONFIRMED" && covers(a)) ?? null;
   const next =
     allocs
       .filter((a) => (a.reservation.status === "CONFIRMED" || a.reservation.status === "ENQUIRY") && a.startDate.getTime() > t)
       .sort((a, b) => a.startDate.getTime() - b.startDate.getTime())[0] ?? null;
-  return { occupant, arrival, departingToday: !!dueOut, next };
+  return { occupant, arrival, departingToday: !!dueOut && !staying, notCheckedOut: staying ? dueOut : null, next };
 }

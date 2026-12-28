@@ -28,6 +28,8 @@ export type BoardRoom = {
   /** The next booking that starts after today (free until then). */
   next: { reservationId: string; code: string; guestName: string | null; from: string } | null;
   departingToday: boolean;
+  /** Previous guest still not checked out although a new guest is in (see roomDay). */
+  notCheckedOut: { reservationId: string; code: string; guestName: string | null } | null;
   floorId: string | null;
   floorName: string | null;
   /** Floor's explicit display order (0 = none) — see domain/floor-order.ts. */
@@ -161,6 +163,7 @@ export async function roomBoard(
       booking: holder ? { reservationId: holder.reservation.id, code: holder.reservation.code, guestName: holder.reservation.guestName, until: ymd(holder.endDate) } : null,
       next: day.next ? { reservationId: day.next.reservation.id, code: day.next.reservation.code, guestName: day.next.reservation.guestName, from: ymd(day.next.startDate) } : null,
       departingToday: day.departingToday,
+      notCheckedOut: day.notCheckedOut ? { reservationId: day.notCheckedOut.reservation.id, code: day.notCheckedOut.reservation.code, guestName: day.notCheckedOut.reservation.guestName } : null,
       floorId: room.floorId,
       floorName: room.floor?.name ?? null,
       floorSortOrder: room.floor?.sortOrder ?? 0,

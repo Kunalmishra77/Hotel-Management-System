@@ -137,6 +137,15 @@ export function RoomActionSheet({
             <span className="inline-flex shrink-0 items-center gap-1 text-primary">View booking <ArrowUpRight className="size-3.5" /></span>
           </Link>
         )}
+        {room.notCheckedOut && (
+          <Link
+            href={`/bookings/${room.notCheckedOut.reservationId}`}
+            className="mb-3 block rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 hover:bg-amber-100 dark:border-amber-300/40 dark:bg-amber-300/10 dark:text-amber-100"
+            data-testid="room-not-checked-out"
+          >
+            <span className="font-medium">{room.notCheckedOut.guestName ?? room.notCheckedOut.code}</span> ({room.notCheckedOut.code}) left but was never checked out. Open the booking and check them out.
+          </Link>
+        )}
         {room.next && (
           <Link
             href={`/bookings/${room.next.reservationId}`}

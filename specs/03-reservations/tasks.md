@@ -59,6 +59,7 @@ Ordered, small, test-first for domain. Each ends at `rules/definition-of-done.md
 - [x] T-41 Booking form: partly-free rooms + split-stay night picker; booking page shows the room plan.
 - [x] T-42 Integration tests `tests/integration/split-stay.test.ts` (grid, segments, overlap refused, gap refused, arrival-room check-in, cancel guard).
 
+- [x] **T-63** (client, 27 Dec 2026 — FR-RB-2) Room board: a checked-in guest owns the room; previous guest not checked out → warning, not "Due out". `rooms/domain/live-status.ts roomDay.notCheckedOut`, `rooms/queries.ts`, `room-chip.tsx`, `room-action-sheet.tsx`. Test: unit `live-status.test.ts`.
 ## Done
 - [x] T-33 `/review-module` clean; every AC mapped to a green test; DoD satisfied.
 

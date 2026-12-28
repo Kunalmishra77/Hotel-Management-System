@@ -52,4 +52,15 @@ describe("roomDay", () => {
   it("a confirmed arrival covering today → arrival", () => {
     expect(roomDay([fact("CONFIRMED", "2026-10-30", "2026-11-01")], today).arrival).not.toBeNull();
   });
+  it("previous guest not checked out + new guest checked in → room is the new guest's, not due out", () => {
+    const old = { ...fact("IN_HOUSE", "2026-10-28", "2026-10-30"), reservation: { ...fact("IN_HOUSE", "2026-10-28", "2026-10-30").reservation, id: "old", guestName: "Manas Boro" } };
+    const fresh = { ...fact("IN_HOUSE", "2026-10-30", "2026-10-31"), reservation: { ...fact("IN_HOUSE", "2026-10-30", "2026-10-31").reservation, id: "new", guestName: "Masood Reshi" } };
+    const r = roomDay([old, fresh], today);
+    expect(r.occupant?.reservation.id).toBe("new");
+    expect(r.departingToday).toBe(false);
+    expect(r.notCheckedOut?.reservation.id).toBe("old");
+  });
+  it("no new guest → notCheckedOut stays empty", () => {
+    expect(roomDay([fact("IN_HOUSE", "2026-10-28", "2026-10-30")], today).notCheckedOut).toBeNull();
+  });
 });
