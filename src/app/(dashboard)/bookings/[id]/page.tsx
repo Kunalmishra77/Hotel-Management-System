@@ -12,7 +12,8 @@ import { getReservation, getReservationGuestPanel, listStayExtensions, transferS
 import { reviewUrl } from "@/features/feedback/review-token";
 import { CombinedStatementCard } from "@/features/reservations/components/combined-statement-card";
 import { MoveCreditCard } from "@/features/reservations/components/move-credit-card";
-import { getGuestProfile } from "@/features/guests/queries";
+import { getGuestProfile, getGuestRemarks } from "@/features/guests/queries";
+import { GuestRemarksCard } from "@/features/guests/components/guest-remarks-card";
 import { pendingGuestInfo } from "@/features/reservations/domain/guest-checklist";
 import { PendingInfoCard } from "@/features/reservations/components/pending-info-card";
 import { ConfirmBookingButton } from "@/features/reservations/components/confirm-booking-button";
@@ -105,6 +106,8 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
     getGuestProfile(user, r.guestId),
     canFolio ? getPreArrivalAdvance(user, id) : Promise.resolve(null),
   ]);
+  // Staff remarks + tag on this guest (04 FR-20) — reception sees them on every booking.
+  const remarks = await getGuestRemarks(user, r.guestId);
 
   // Guest feedback QR (#26) — shown while in-house / after checkout so reception can
   // present or print it. Best-effort: a QR hiccup must never break the booking page.
@@ -442,6 +445,10 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
                 )}
               </CardContent>
             </Card>
+          ) : null}
+
+          {remarks ? (
+            <GuestRemarksCard guestId={r.guestId} reservationId={r.id} view={remarks} canManage={hasPermission(user, "guest:manage")} />
           ) : null}
 
           {pending.length > 0 && guestProfile ? (

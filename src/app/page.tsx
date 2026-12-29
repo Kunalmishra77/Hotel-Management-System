@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { COMPANY_INFO } from "@/lib/constants/company";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { MapPin, ArrowRight, Star, Wifi, ConciergeBell, UtensilsCrossed, ShieldCheck, BadgeIndianRupee, Quote } from "lucide-react";
@@ -238,8 +239,8 @@ export default async function Home() {
           <div>
             <p className="stay-label mb-3">Get in touch</p>
             <ul className="space-y-2 text-sm" style={{ color: "rgba(245,240,232,.8)" }}>
-              <li>+91 12345 67890</li>
-              <li>stay@woodpecker.example</li>
+              <li>{COMPANY_INFO.phone}</li>
+              <li>{COMPANY_INFO.email}</li>
               <li>Front desk open 24×7</li>
             </ul>
           </div>

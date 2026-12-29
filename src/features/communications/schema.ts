@@ -63,6 +63,8 @@ export const sendManualSchema = z.object({
   channel,
   language: z.string().min(2).max(10).default("en"),
   context: renderContext,
+  /** EMAIL only: attach this invoice's PDF (06 FR-8c). */
+  attachInvoiceId: z.string().min(1).optional(),
 });
 export type SendManualInput = z.infer<typeof sendManualSchema>;
 

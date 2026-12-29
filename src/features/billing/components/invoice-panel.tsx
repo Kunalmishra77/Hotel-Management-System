@@ -133,7 +133,10 @@ export function InvoiceHistory({
   );
 }
 
-export type BillToSubmit = ReturnType<typeof billToPayload> & { seq?: number; reason?: string };
+export type BillToSubmit = ReturnType<typeof billToPayload> & { seq?: number; issuedOn?: string; reason?: string };
+
+/** Today in India, yyyy-mm-dd — the latest day a bill may carry. */
+const todayIst = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 
 /**
  * Issue a bill (mode "generate": the number may be typed — blank = next free
@@ -157,6 +160,7 @@ export function BillToForm({
 }) {
   const [value, setValue] = useState<BillToValue>(initial);
   const [seq, setSeq] = useState("");
+  const [issuedOn, setIssuedOn] = useState("");
   const [reason, setReason] = useState("");
   const problem = billToProblem(value) ?? (mode === "correct" && !reason.trim() ? "Say what is being corrected." : null);
   const seqBad = seq.trim() !== "" && !/^\d{1,7}$/.test(seq.trim());
@@ -167,13 +171,21 @@ export function BillToForm({
         e.preventDefault();
         if (problem || seqBad) return;
         rememberCompany(value);
-        onSubmit({ ...billToPayload(value), ...(seq.trim() ? { seq: Number(seq.trim()) } : {}), ...(mode === "correct" ? { reason: reason.trim() } : {}) });
+        onSubmit({
+          ...billToPayload(value),
+          ...(seq.trim() ? { seq: Number(seq.trim()) } : {}),
+          ...(mode === "correct" && issuedOn ? { issuedOn } : {}),
+          ...(mode === "correct" ? { reason: reason.trim() } : {}),
+        });
       }}
       data-testid="bill-to-form"
     >
       <p className="text-sm font-medium">{mode === "correct" ? `Correct bill ${number ?? ""}` : "Bill to"}</p>
       {mode === "correct" ? (
-        <p className="text-xs text-muted-foreground">The bill keeps its number and date — it is re-issued from the folio&apos;s current charges with the details below. The earlier version stays in history.</p>
+        <p className="text-xs text-muted-foreground">
+          The bill is re-issued from the folio&apos;s current charges with the details below; the earlier version stays in history.
+          To change amounts or GST (inclusive / exclusive), first use <strong>Fix room rate</strong>, <strong>Reverse</strong> or <strong>Discount</strong> on the folio, then correct the bill.
+        </p>
       ) : null}
       <BillToFields value={value} onChange={setValue} />
       {mode === "generate" ? (
@@ -183,10 +195,24 @@ export function BillToForm({
           {seqBad ? <p role="alert" className="text-xs text-destructive">Type only the number, e.g. 853.</p> : null}
         </div>
       ) : (
+        <>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="bill-fix-seq">Bill number (optional)</Label>
+            <Input id="bill-fix-seq" inputMode="numeric" value={seq} onChange={(e) => setSeq(e.target.value)} placeholder={`Blank = keep ${number ?? ""}`} data-testid="bill-fix-seq" />
+            {seqBad ? <p role="alert" className="text-xs text-destructive">Type only the number, e.g. 853.</p> : null}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="bill-fix-date">Bill date (optional)</Label>
+            <Input id="bill-fix-date" type="date" max={todayIst()} value={issuedOn} onChange={(e) => setIssuedOn(e.target.value)} data-testid="bill-fix-date" />
+            {issuedOn ? <p className="text-xs text-amber-700 dark:text-amber-400">Changing the date can move the bill into another GST month — check with your accountant if that month is already filed.</p> : null}
+          </div>
+        </div>
         <div className="space-y-1.5">
           <Label htmlFor="bill-to-reason">What is being corrected?</Label>
           <Input id="bill-to-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. company name and GSTIN added" data-testid="bill-to-reason" />
         </div>
+        </>
       )}
       {problem && value.customerName.trim() ? <p className="text-xs text-muted-foreground">{problem}</p> : null}
       <div className="flex gap-2">

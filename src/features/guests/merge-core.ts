@@ -8,6 +8,7 @@
  * coupon redemptions, accounts and message logs stayed on the soft-deleted loser
  * and silently dropped out of the surviving guest's history.
  */
+import { mergeStaffTag } from "./domain/staff-tag";
 import type { Prisma } from "@prisma/client";
 import { writeAudit } from "@/lib/audit";
 import { emitEvent } from "@/lib/events";
@@ -25,6 +26,7 @@ const MERGE_SELECT = {
   city: true,
   foodPreference: true,
   specialRequests: true,
+  staffTag: true,
   mergedIntoId: true,
 } as const;
 
@@ -42,6 +44,7 @@ async function repointGuestReferences(tx: Prisma.TransactionClient, loserId: str
     tx.guestMessage.updateMany(move),
     tx.guestRequest.updateMany(move),
     tx.messageLog.updateMany(move),
+    tx.guestRemark.updateMany(move),
   ]);
   // Consent is unique per (guest, channel): the survivor's own choice wins for a
   // channel it already has; the loser's is kept only for channels it lacks.
@@ -89,6 +92,8 @@ export async function mergeGuestPairTx(
       city: merged.city,
       foodPreference: merged.foodPreference,
       specialRequests: merged.specialRequests,
+      // A warning tag on either record survives the merge (04 FR-20).
+      staffTag: mergeStaffTag(survivor.staffTag, loser.staffTag),
       // The survivor keeps its own mobile; if it had none, take the loser's so
       // search still finds the merged guest.
       ...(decryptOptional(survivor.mobile) === null && decryptOptional(loser.mobile) !== null

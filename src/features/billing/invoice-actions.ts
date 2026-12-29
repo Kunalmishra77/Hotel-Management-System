@@ -103,6 +103,8 @@ export async function shareInvoice(input: {
         channel,
         language: "en",
         context,
+        // The email carries the bill itself as a PDF (06 FR-8c).
+        ...(channel === "EMAIL" ? { attachInvoiceId: input.invoiceId } : {}),
       });
       if (res.ok) sent.push(channel);
       else skipped.push(channel);

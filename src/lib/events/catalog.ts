@@ -48,6 +48,9 @@ export const DOMAIN_EVENT_TYPES = [
   "GuestPiiAccessed",
   "GuestMerged",
   "GuestErased",
+  "GuestRemarkAdded",
+  "GuestRemarkStruck",
+  "GuestTagChanged",
   // customer redesign (Phase 2): guest self-service accounts
   "GuestAccountCreated",
   "GuestAccountSignedIn",

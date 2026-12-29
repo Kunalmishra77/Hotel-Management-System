@@ -60,6 +60,7 @@ export function smtpEmailProvider(_config: MessagingAccountConfig): MessagingPro
         to: message.toAddress,
         subject,
         text: message.body,
+        attachments: message.attachments?.map((a) => ({ filename: a.filename, content: a.content, contentType: a.contentType })),
       });
       return { ok: true, providerRef: info.messageId ?? `smtp-${Date.now()}` };
     } catch (e) {

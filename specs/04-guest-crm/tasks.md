@@ -30,6 +30,8 @@ Ordered, test-first for domain/PII. Each ends at `rules/definition-of-done.md`. 
 - [x] T-19 Guest profile tabs + reason-gated reveal. (AC-8)
 - [x] T-20 New-guest form + duplicate-resolution sheet (open/merge/create-anyway). (AC-3)
 
+- [x] T-23 (FR-17) Guest remarks + staff tag: migration `20261229090000_guest_remarks`, `domain/staff-tag.ts` (unit `staff-tag.test.ts`), `remark-actions.ts`, `getGuestRemarks`, `GuestRemarksCard` on guest + booking pages, warning in booking-form guest search, merge moves remarks.
+
 ## E2E
 - [x] T-21 Journey: create guest → dedupe prompt → add ID (Aadhaar masked) → search → reveal with reason (audited). (AC-1/3/5/8/10)
 

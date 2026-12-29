@@ -806,6 +806,8 @@ model Guest {
   medicalNotes            String? // sensitive PII
   preferredRoomCategoryId String?
   preferredFloor          String?
+  /// Staff-only tag (04 FR-20, client 29 Dec 2026). Null = no tag.
+  staffTag                GuestStaffTag?
 
   // merge lineage (04 FR-12)
   mergedIntoId String?
@@ -815,6 +817,7 @@ model Guest {
   feedback      Feedback[]
   accounts      GuestAccount[]
   addOnRequests AddOnRequest[]
+  remarks       GuestRemark[]
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -825,6 +828,33 @@ model Guest {
   @@index([orgId, emailHash])
   @@index([orgId, gstNumber])
   @@index([orgId, city])
+}
+
+enum GuestStaffTag {
+  VIP
+  REGULAR
+  CAUTION
+  DO_NOT_BOOK
+}
+
+/// A staff-only remark about a guest — behaviour, needs, what to watch for
+/// (04 FR-20). Insert-only: a note is never edited; a wrong one is struck out
+/// (`struckAt`), so the history of what staff were told stays intact. Never
+/// shown to the guest, never sent to the AI layer or exports.
+model GuestRemark {
+  id            String    @id @default(cuid())
+  orgId         String
+  guestId       String
+  guest         Guest     @relation(fields: [guestId], references: [id], onDelete: Restrict)
+  reservationId String?
+  body          String
+  createdById   String
+  createdByName String
+  createdAt     DateTime  @default(now())
+  struckAt      DateTime?
+  struckById    String?
+
+  @@index([orgId, guestId, createdAt])
 }
 
 /// A guest's login account for the CUSTOMER website (27-customer redesign, Phase 2).

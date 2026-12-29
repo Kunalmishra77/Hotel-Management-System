@@ -23,7 +23,14 @@ export type OutboundMessage = {
   providerTemplateId?: string | null;
   /** For correlation/logging metadata only — never sent as content. */
   templateKey?: string | null;
+  /**
+   * Files to attach (EMAIL only — e.g. the guest's bill PDF, 06 FR-8c). Channels
+   * that cannot carry a file ignore this; the body still goes.
+   */
+  attachments?: OutboundAttachment[];
 };
+
+export type OutboundAttachment = { filename: string; content: Buffer; contentType: string };
 
 /** The outcome of a send attempt. Never throws to the caller — always a result. */
 export type SendResult =

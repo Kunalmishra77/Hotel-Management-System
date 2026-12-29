@@ -14,6 +14,7 @@ import { decryptOptional } from "@/lib/crypto/encryption";
 import { BOOKING_SOURCE_LABEL, PAYMENT_MODE_LABEL } from "@/lib/constants/company";
 import { renderInvoicePdf } from "./invoice-pdf";
 import { DIRECT_PART, partOfSource, assignParts, billParts, type PartContext } from "./domain/bill-parts";
+import { billPaymentRows } from "./domain/bill-payments";
 
 type PdfMeta = {
   number: string;
@@ -38,7 +39,23 @@ type PdfMeta = {
 
 /** Credit notes are stored under their own key so a copy rendered before the
  *  credit-note title existed (it said "TAX INVOICE") is re-rendered once. */
-const pdfKey = (invoiceId: string, type?: string) => `invoices/${invoiceId}${type === "CREDIT_NOTE" ? "-cn" : ""}.pdf`;
+const pdfKey = (invoiceId: string, type?: string, stamp?: string) =>
+  `invoices/${invoiceId}${type === "CREDIT_NOTE" ? "-cn" : ""}${stamp && type !== "CREDIT_NOTE" ? `-p${stamp}` : ""}.pdf`;
+
+/**
+ * A short fingerprint of the folio's payments. A tax invoice prints its
+ * "Payments received" table (FR-8b), so a payment taken AFTER the bill (an
+ * advance bill, a company that pays later) must re-render the stored PDF: the
+ * stamp is part of the storage key, and a changed stamp misses the cache.
+ */
+async function paymentStamp(folioId: string): Promise<string> {
+  const ps = await db.unscoped().payment.findMany({ where: { folioId }, select: { id: true, amountPaise: true, isRefund: true, mode: true, receivedAt: true } });
+  let h = 0;
+  for (const x of ps.map((p) => `${p.id}:${p.amountPaise}:${p.isRefund}:${p.mode}:${p.receivedAt.getTime()}`).sort()) {
+    for (let i = 0; i < x.length; i++) h = (Math.imul(h, 31) + x.charCodeAt(i)) | 0;
+  }
+  return `${ps.length}${(h >>> 0).toString(36)}`;
+}
 
 /**
  * Render the styled GST invoice to storage and set `pdfObjectKey` (the only column
@@ -47,6 +64,21 @@ const pdfKey = (invoiceId: string, type?: string) => `invoices/${invoiceId}${typ
  */
 export async function attachInvoicePdf(invoiceId: string, folioId: string, meta: PdfMeta): Promise<string | null> {
   try {
+    const bytes = await renderInvoiceBytes(invoiceId, folioId, meta);
+    if (!bytes) return null;
+    const key = pdfKey(invoiceId, meta.documentType, await paymentStamp(folioId));
+    await resolveStorageAdapter().put(key, bytes, { contentType: "application/pdf" });
+    await db.unscoped().invoice.update({ where: { id: invoiceId }, data: { pdfObjectKey: key } });
+    return key;
+  } catch {
+    // Non-fatal: the invoice is valid; the render is retried on the next download.
+    return null;
+  }
+}
+
+/** Render the styled GST invoice PDF to bytes (no storage). */
+async function renderInvoiceBytes(invoiceId: string, folioId: string, meta: PdfMeta): Promise<Buffer | null> {
+  {
     const folio = await db.unscoped().folio.findFirst({
       where: { id: folioId },
       select: {
@@ -55,7 +87,7 @@ export async function attachInvoicePdf(invoiceId: string, folioId: string, meta:
           select: { id: true, reversalOfId: true, type: true, description: true, hsnSac: true, quantity: true, unitPaise: true, amountPaise: true, cgstPaise: true, sgstPaise: true, igstPaise: true, taxRateBps: true, businessDate: true },
           orderBy: { createdAt: "asc" },
         },
-        payments: { select: { mode: true, reference: true, amountPaise: true, isRefund: true } },
+        payments: { select: { id: true, mode: true, reference: true, amountPaise: true, isRefund: true, receivedAt: true }, orderBy: { receivedAt: "asc" } },
         reservation: {
           select: {
             checkInDate: true, checkOutDate: true, source: true, corporateId: true,
@@ -102,6 +134,9 @@ export async function attachInvoicePdf(invoiceId: string, folioId: string, meta:
       ? (billParts(folio.lines, folio.payments, ctx).find((b) => b.part === part)?.paymentModes ?? [])
       : folio.payments.filter((p) => !p.isRefund).map((p) => p.mode);
     const modes = [...new Set(partModes.map((m) => PAYMENT_MODE_LABEL[m] ?? m))];
+    // Every payment that paid THIS bill, with its date and mode (FR-8b).
+    const partBill = part ? billParts(folio.lines, folio.payments, ctx).find((b) => b.part === part) : null;
+    const payRows = billPaymentRows(folio.payments, part ? (partBill?.allocations ?? []) : null);
     // A stay on company credit: what's still due is payable by the company (23 Nov 2026).
     if (folio.reservation?.corporateId) {
       const all = billParts(folio.lines, folio.payments, ctx);
@@ -117,7 +152,7 @@ export async function attachInvoicePdf(invoiceId: string, folioId: string, meta:
     const customerMobile = meta.customerPhone || decryptOptional(folio.reservation?.guest?.mobile ?? null);
     const customerEmail = decryptOptional(folio.reservation?.guest?.email ?? null);
 
-    const bytes = await renderInvoicePdf({
+    return renderInvoicePdf({
       number: meta.number,
       documentType: meta.documentType ?? "TAX_INVOICE",
       againstNumber: meta.againstNumber ?? null,
@@ -127,6 +162,14 @@ export async function attachInvoicePdf(invoiceId: string, folioId: string, meta:
       checkOutDate: stayTo,
       bookingSource: source ? (BOOKING_SOURCE_LABEL[source] ?? source) : null,
       paymentMethods: modes.length > 0 ? modes.join(", ") : null,
+      payments: payRows.map((r) => ({
+        receivedAt: r.receivedAt,
+        mode: PAYMENT_MODE_LABEL[r.mode] ?? r.mode,
+        reference: r.reference,
+        amountPaise: r.amountPaise,
+        isRefund: r.isRefund,
+      })),
+      companyCredit: !!folio.reservation?.corporateId,
       customerName: meta.customerName,
       customerGstin: meta.customerGstin ?? null,
       customerAddress: [meta.customerAddress, meta.customerState].filter(Boolean).join(", ") || null,
@@ -153,13 +196,6 @@ export async function attachInvoicePdf(invoiceId: string, folioId: string, meta:
       igstPaise: meta.igstPaise,
       totalPaise: meta.totalPaise,
     });
-    const key = pdfKey(invoiceId, meta.documentType);
-    await resolveStorageAdapter().put(key, bytes, { contentType: "application/pdf" });
-    await db.unscoped().invoice.update({ where: { id: invoiceId }, data: { pdfObjectKey: key } });
-    return key;
-  } catch {
-    // Non-fatal: the invoice is valid; the render is retried on the next download.
-    return null;
   }
 }
 
@@ -168,6 +204,27 @@ export async function attachInvoicePdf(invoiceId: string, folioId: string, meta:
  * has none yet (the lazy path for imports that skipped the inline render).
  */
 export async function ensureInvoicePdf(invoiceId: string): Promise<string | null> {
+  const loaded = await loadInvoiceMeta(invoiceId);
+  if (!loaded) return null;
+  const { inv, meta } = loaded;
+  if (inv.pdfObjectKey && inv.pdfObjectKey === pdfKey(inv.id, inv.type, await paymentStamp(inv.folioId))) return inv.pdfObjectKey;
+  return attachInvoicePdf(inv.id, inv.folioId, meta);
+}
+
+/**
+ * The bill PDF as bytes for an email attachment (06 FR-8c) — rendered fresh in
+ * memory, never written to storage, so the messaging worker needs no access to
+ * the app's file store. Null when the invoice is missing or the render fails.
+ */
+export async function invoicePdfForEmail(invoiceId: string): Promise<{ filename: string; content: Buffer } | null> {
+  const loaded = await loadInvoiceMeta(invoiceId);
+  if (!loaded) return null;
+  const content = await renderInvoiceBytes(loaded.inv.id, loaded.inv.folioId, loaded.meta);
+  if (!content) return null;
+  return { filename: `Bill-${loaded.inv.number.replace(/[^A-Za-z0-9._-]+/g, "-")}.pdf`, content };
+}
+
+async function loadInvoiceMeta(invoiceId: string) {
   const inv = await db.unscoped().invoice.findFirst({
     where: { id: invoiceId },
     select: {
@@ -178,11 +235,10 @@ export async function ensureInvoicePdf(invoiceId: string): Promise<string | null
     },
   });
   if (!inv) return null;
-  if (inv.pdfObjectKey && inv.pdfObjectKey === pdfKey(inv.id, inv.type)) return inv.pdfObjectKey;
   const against = inv.cancelsInvoiceId
     ? await db.unscoped().invoice.findFirst({ where: { id: inv.cancelsInvoiceId }, select: { number: true } })
     : null;
-  return attachInvoicePdf(inv.id, inv.folioId, {
+  const meta: PdfMeta = {
     number: inv.number,
     documentType: inv.type === "CREDIT_NOTE" ? "CREDIT_NOTE" : "TAX_INVOICE",
     againstNumber: against?.number ?? null,
@@ -200,5 +256,6 @@ export async function ensureInvoicePdf(invoiceId: string): Promise<string | null
     igstPaise: inv.igstPaise,
     totalPaise: Number(inv.totalPaise),
     billPart: inv.billPart,
-  });
+  };
+  return { inv, meta };
 }

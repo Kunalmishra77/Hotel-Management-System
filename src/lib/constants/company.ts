@@ -17,6 +17,8 @@ export const COMPANY_INFO = {
   // using that as authoritative; correct here if it differs on the CIN certificate.
   cin: "U45400DL2008PTC181581",
   email: "info@woodpecker4me.com",
+  /** Guest contact + WhatsApp number (client, 29 Dec 2026). */
+  phone: "+91 88102 74124",
 } as const;
 
 /** Company bank details printed on the invoice (client-confirmed, HDFC). */

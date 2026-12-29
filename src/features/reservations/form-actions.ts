@@ -7,6 +7,7 @@
  * translates the FormData to `createReservation` and redirects to the board on
  * success. Guest lookup for the picker reuses 04's masked search.
  */
+import { db } from "@/lib/db";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { createReservation } from "./actions";
@@ -123,14 +124,31 @@ export async function createGuestForBooking(input: {
   return { ok: true, guest: { id: r.data.id, name: r.data.fullName, maskedMobile: null } };
 }
 
-export type GuestPick = { id: string; name: string; maskedMobile: string | null };
+export type GuestPick = {
+  id: string;
+  name: string;
+  maskedMobile: string | null;
+  /** Staff-only tag + newest remark (04 FR-20) so reception sees a warning before booking. */
+  staffTag?: "VIP" | "REGULAR" | "CAUTION" | "DO_NOT_BOOK" | null;
+  latestRemark?: string | null;
+};
 
 /** Masked guest search for the booking form's guest picker (reuses 04). */
 export async function searchGuestsForBooking(query: string): Promise<GuestPick[]> {
   const user = await requireUser();
   if (!query.trim()) return [];
   const { guests } = await searchGuests(user, { query, limit: 8 });
-  return guests.map((g) => ({ id: g.id, name: g.fullName, maskedMobile: g.maskedMobile }));
+  const ids = guests.map((g) => g.id);
+  const [tags, remarks] = ids.length
+    ? await Promise.all([
+        db.unscoped().guest.findMany({ where: { id: { in: ids }, orgId: user.orgId }, select: { id: true, staffTag: true } }),
+        db.unscoped().guestRemark.findMany({ where: { guestId: { in: ids }, orgId: user.orgId, struckAt: null }, orderBy: { createdAt: "desc" }, select: { guestId: true, body: true } }),
+      ])
+    : [[], []];
+  const tagOf = new Map(tags.map((t) => [t.id, t.staffTag]));
+  const remarkOf = new Map<string, string>();
+  for (const r of remarks) if (!remarkOf.has(r.guestId)) remarkOf.set(r.guestId, r.body);
+  return guests.map((g) => ({ id: g.id, name: g.fullName, maskedMobile: g.maskedMobile, staffTag: tagOf.get(g.id) ?? null, latestRemark: remarkOf.get(g.id) ?? null }));
 }
 
 export type LastStayPick = { ratePaise: number; code: string; checkInDate: string; propertyName: string; sameProperty: boolean };

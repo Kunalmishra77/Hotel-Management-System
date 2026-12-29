@@ -38,6 +38,10 @@ export type InvoicePdfData = {
   checkOutDate: Date | null;
   bookingSource: string | null;
   paymentMethods: string | null;
+  /** Every payment that paid this bill, oldest first (FR-8b). Refunds are negative. */
+  payments?: { receivedAt: Date; mode: string; reference: string | null; amountPaise: number; isRefund: boolean }[];
+  /** Stay on company credit: what is still due is payable by the company. */
+  companyCredit?: boolean;
   customerName: string;
   customerGstin: string | null;
   /** Bill-to address (+ state) — required on a B2B invoice (Rule 46). */
@@ -124,6 +128,8 @@ const s = StyleSheet.create({
 });
 
 const money = (paise: number) => (paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** A payment's day in the property's zone (all Woodpecker properties are in India): a 00:30 IST payment is that day, not the UTC day before. */
+const fmtPayDay = (d: Date) => new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Kolkata" });
 const fmtDate = (d: Date | null) => (d ? new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" }) : "—");
 const pct = (bps: number) => (bps / 100).toFixed(2);
 
@@ -196,7 +202,7 @@ function InvoiceDoc({ data }: { data: InvoicePdfData }) {
               <Text style={s.small}>GSTIN/UIN: {COMPANY_INFO.gstin}</Text>
               <Text style={s.small}>State Name: {COMPANY_INFO.stateName}, Code: {COMPANY_INFO.stateCode}</Text>
               <Text style={s.small}>CIN: {COMPANY_INFO.cin}</Text>
-              <Text style={s.small}>E-Mail: {COMPANY_INFO.email}</Text>
+              <Text style={s.small}>E-Mail: {COMPANY_INFO.email} · Phone/WhatsApp: {COMPANY_INFO.phone}</Text>
               {branchAddr ? <Text style={[s.small, { marginTop: 3, color: MUTED }]}>Branch: {data.branch.name} — {branchAddr}</Text> : null}
             </View>
             <View style={s.headR}>
@@ -326,6 +332,43 @@ function InvoiceDoc({ data }: { data: InvoicePdfData }) {
             <Text style={[s.txD, { width: "68%", color: "#fff", fontFamily: "Helvetica-Bold", textAlign: "right", paddingRight: 8 }]}>Grand Total (INR)</Text>
             <Text style={[s.txD, s.txTotal, { color: "#fff", fontFamily: "Helvetica-Bold" }]}>{money(data.totalPaise)}</Text>
           </View>
+
+          {/* Payments received — each payment with its date and mode (FR-8b) */}
+          {!isCredit && data.payments && data.payments.length > 0 ? (
+            <View wrap={false}>
+              <View style={s.txHead}>
+                <Text style={[s.txH, { width: "18%", textAlign: "left" }]}>Payment date</Text>
+                <Text style={[s.txH, { width: "22%", textAlign: "left" }]}>Mode</Text>
+                <Text style={[s.txH, { width: "40%", textAlign: "left" }]}>Reference</Text>
+                <Text style={[s.txH, { width: "20%" }]}>Amount</Text>
+              </View>
+              {data.payments.map((p, i) => (
+                <View key={i} style={s.txRow}>
+                  <Text style={[s.txD, { width: "18%", textAlign: "left" }]}>{fmtPayDay(p.receivedAt)}</Text>
+                  <Text style={[s.txD, { width: "22%", textAlign: "left" }]}>{p.isRefund ? `Refund (${p.mode})` : p.mode}</Text>
+                  <Text style={[s.txD, { width: "40%", textAlign: "left" }]}>{p.reference ?? "—"}</Text>
+                  <Text style={[s.txD, { width: "20%" }]}>{money(p.amountPaise)}</Text>
+                </View>
+              ))}
+              {(() => {
+                const received = data.payments.reduce((n, p) => n + p.amountPaise, 0);
+                const due = data.totalPaise - received;
+                const label = due > 0 ? (data.companyCredit ? "Balance payable by company" : "Balance due") : due < 0 ? "Excess received" : "Balance due";
+                return (
+                  <>
+                    <View style={[s.txRow, { backgroundColor: "#f3f4f6" }]}>
+                      <Text style={[s.txD, { width: "80%", textAlign: "right", fontFamily: "Helvetica-Bold", paddingRight: 8 }]}>Total received</Text>
+                      <Text style={[s.txD, { width: "20%", fontFamily: "Helvetica-Bold" }]}>{money(received)}</Text>
+                    </View>
+                    <View style={s.txRow}>
+                      <Text style={[s.txD, { width: "80%", textAlign: "right", fontFamily: "Helvetica-Bold", paddingRight: 8 }]}>{label}</Text>
+                      <Text style={[s.txD, { width: "20%", fontFamily: "Helvetica-Bold" }]}>{money(Math.abs(due))}</Text>
+                    </View>
+                  </>
+                );
+              })()}
+            </View>
+          ) : null}
 
           {/* Bank details + payment QR */}
           <View style={s.bank}>

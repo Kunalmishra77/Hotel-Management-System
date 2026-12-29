@@ -143,6 +143,10 @@ export type BillPart = {
   balancePaise: number;
   /** Modes of the payments that paid this bill (for its invoice). */
   paymentModes: string[];
+  /** How much of each payment (index into the `payments` argument) went to this
+   *  bill — negative for a refund. Lets the invoice list each payment with its
+   *  date and mode (FR-8b). */
+  allocations: { index: number; amountPaise: number }[];
 };
 
 /** Split a folio into its bills. OTA parts first, DIRECT last; a part with no lines is left out unless it holds money. */
@@ -158,32 +162,38 @@ export function billParts(lines: readonly PartLine[], payments: readonly PartPay
   const charges = new Map(parts.map((p) => [p, (groups.get(p) ?? []).reduce((s, l) => s + gross(l), 0)]));
   const paid = new Map(parts.map((p) => [p, 0]));
   const modes = new Map(parts.map((p) => [p, new Set<string>()]));
+  const alloc = new Map(parts.map((p) => [p, new Map<number, number>()]));
   const room = (p: string) => (charges.get(p) ?? 0) - (paid.get(p) ?? 0);
-  const give = (p: string, amt: number, mode: string) => {
-    if (!paid.has(p)) { paid.set(p, 0); charges.set(p, 0); modes.set(p, new Set()); parts.push(p); }
+  const note = (p: string, idx: number, amt: number) => {
+    const m = alloc.get(p)!;
+    m.set(idx, (m.get(idx) ?? 0) + amt);
+  };
+  const give = (p: string, amt: number, mode: string, idx: number) => {
+    if (!paid.has(p)) { paid.set(p, 0); charges.set(p, 0); modes.set(p, new Set()); alloc.set(p, new Map()); parts.push(p); }
     paid.set(p, paid.get(p)! + amt);
     if (amt > 0) modes.get(p)!.add(mode);
+    note(p, idx, amt);
   };
 
   // 1 · OTA prepayments → their OTA bill.
-  const atHotel: { amt: number; mode: string }[] = [];
-  for (const p of payments) {
+  const atHotel: { amt: number; mode: string; idx: number }[] = [];
+  payments.forEach((p, idx) => {
     const amt = p.isRefund ? -Number(p.amountPaise) : Number(p.amountPaise);
     const ota = otaPaymentPart(p, ctx, otaParts);
-    if (ota) give(ota, amt, p.mode); else atHotel.push({ amt, mode: p.mode });
-  }
+    if (ota) give(ota, amt, p.mode, idx); else atHotel.push({ amt, mode: p.mode, idx });
+  });
   // 2 · Money taken at the hotel → DIRECT first, surplus to the OTA bills, any rest to DIRECT.
   const fill = [DIRECT_PART, ...otaParts];
-  for (const { amt, mode } of atHotel) {
+  for (const { amt, mode, idx } of atHotel) {
     let left = amt;
     if (left > 0) {
       for (const p of fill) {
         if (!charges.has(p) || left <= 0) continue;
         const take = Math.min(left, Math.max(0, room(p)));
-        if (take > 0) { give(p, take, mode); left -= take; }
+        if (take > 0) { give(p, take, mode, idx); left -= take; }
       }
     }
-    if (left !== 0) give(groups.has(DIRECT_PART) || otaParts.length === 0 ? DIRECT_PART : otaParts[0]!, left, mode);
+    if (left !== 0) give(groups.has(DIRECT_PART) || otaParts.length === 0 ? DIRECT_PART : otaParts[0]!, left, mode, idx);
   }
   // 3 · An OTA bill paid beyond its charges spills its surplus onto DIRECT.
   if (groups.has(DIRECT_PART)) {
@@ -194,6 +204,13 @@ export function billParts(lines: readonly PartLine[], payments: readonly PartPay
         paid.set(p, paid.get(p)! - move);
         paid.set(DIRECT_PART, paid.get(DIRECT_PART)! + move);
         for (const m of modes.get(p)!) modes.get(DIRECT_PART)!.add(m);
+        // The surplus is the LAST money that reached the OTA bill — move it from the latest payments back.
+        let rest = move;
+        for (const [idx, a] of [...alloc.get(p)!].reverse()) {
+          if (rest <= 0) break;
+          const shift = Math.min(rest, Math.max(0, a));
+          if (shift > 0) { note(p, idx, -shift); note(DIRECT_PART, idx, shift); rest -= shift; }
+        }
       }
     }
   }
@@ -205,6 +222,7 @@ export function billParts(lines: readonly PartLine[], payments: readonly PartPay
       part, label: billPartLabel(part), guestBill: isGuestBill(part),
       lineIds: (groups.get(part) ?? []).map((l) => l.id),
       chargesPaise: c, paidPaise: pd, balancePaise: c - pd, paymentModes: [...modes.get(part)!],
+      allocations: [...alloc.get(part)!].filter(([, a]) => a !== 0).map(([index, amountPaise]) => ({ index, amountPaise })),
     };
   });
 }

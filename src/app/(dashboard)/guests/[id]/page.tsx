@@ -5,7 +5,8 @@ import { CalendarCheck, BedDouble, IndianRupee, Wallet, Clock, UserPen } from "l
 import { hasPermission } from "@/lib/permissions";
 import { requirePermission } from "@/lib/auth/guard";
 import { db } from "@/lib/db";
-import { getGuestProfile } from "@/features/guests/queries";
+import { getGuestProfile, getGuestRemarks } from "@/features/guests/queries";
+import { GuestRemarksCard } from "@/features/guests/components/guest-remarks-card";
 import { GuestProfile } from "@/features/guests/components/guest-profile";
 import { MergeDuplicateDialog } from "@/features/guests/components/merge-duplicate-dialog";
 import { getGuestHistory, guestStays } from "@/features/guest-history/queries";
@@ -39,7 +40,7 @@ export default async function GuestProfilePage({ params }: { params: Promise<{ i
   const canManage = hasPermission(user, "guest:manage") && activeStay !== null;
   const canMerge = hasPermission(user, "guest:merge");
 
-  const [history, stays] = await Promise.all([getGuestHistory(user, id), guestStays(user, id)]);
+  const [history, stays, remarks] = await Promise.all([getGuestHistory(user, id), guestStays(user, id), getGuestRemarks(user, id)]);
   // #24 Conversation — the guest's message history (only for users who can message).
   const messages = hasPermission(user, "communication:send") ? await listGuestMessages(user, id) : null;
   const preferredCategory = history.preferredCategoryId
@@ -95,7 +96,9 @@ export default async function GuestProfilePage({ params }: { params: Promise<{ i
 
       {/* Two-column: identity/contact on the left, stays + history on the right */}
       <div className="grid gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-1">
+        <div className="space-y-6 lg:col-span-1">
+          {/* Remarks stay writable after check-out — that is when staff know how the stay went. */}
+          {remarks ? <GuestRemarksCard guestId={guest.id} view={remarks} canManage={hasPermission(user, "guest:manage")} /> : null}
           <GuestProfile guest={guest} canRevealPii={hasPermission(user, "guest:view-pii")} canManage={canManage} />
         </div>
         <div className="space-y-6 lg:col-span-2">

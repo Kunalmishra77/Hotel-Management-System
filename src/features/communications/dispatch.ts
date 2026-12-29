@@ -27,6 +27,23 @@ export const MAX_SEND_ATTEMPTS = 5;
 
 const LIVE_TEMPLATE_CHANNELS = new Set(["WHATSAPP", "SMS"]);
 
+/**
+ * The bill PDF for an email (06 FR-8c), rendered fresh in memory by billing so
+ * the worker needs no access to the app's file store. Loaded lazily so the PDF
+ * renderer only loads when a bill is actually attached. A failure here never
+ * blocks the message: the email still goes, without the file, and it is logged.
+ */
+async function invoiceAttachment(invoiceId: string): Promise<OutboundMessage["attachments"]> {
+  try {
+    const { invoicePdfForEmail } = await import("@/features/billing/invoice-pdf-store");
+    const pdf = await invoicePdfForEmail(invoiceId);
+    return pdf ? [{ filename: pdf.filename, content: pdf.content, contentType: "application/pdf" }] : undefined;
+  } catch (e) {
+    logger.error("comms.attach_invoice_failed", { invoiceId, reason: e instanceof Error ? e.message : "unknown" });
+    return undefined;
+  }
+}
+
 export type DispatchResult = { fetched: number; sent: number; failed: number; deadLettered: number; blocked: number };
 
 export async function dispatchQueuedMessages(
@@ -83,7 +100,10 @@ export async function dispatchQueuedMessages(
       continue;
     }
 
-    const message: OutboundMessage = { channel: row.channel, toAddress: row.toAddress, body, providerTemplateId, templateKey: row.templateKey };
+    const attachInvoiceId = (event.payload as Record<string, unknown>)?.attachInvoiceId;
+    const attachments =
+      row.channel === "EMAIL" && typeof attachInvoiceId === "string" ? await invoiceAttachment(attachInvoiceId) : undefined;
+    const message: OutboundMessage = { channel: row.channel, toAddress: row.toAddress, body, providerTemplateId, templateKey: row.templateKey, attachments };
     const send = await provider.sendTemplate(message);
 
     if (send.ok) {

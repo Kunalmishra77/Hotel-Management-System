@@ -167,3 +167,17 @@ export const checkInDetailsSchema = z
     pincode: optionalString(10),
     country: z.string().trim().min(1, "Country is required.").max(80),
   });
+
+/** 04 FR-20 — staff-only remark on a guest (client 29 Dec 2026). */
+export const addGuestRemarkSchema = z.object({
+  guestId: z.string().min(1),
+  reservationId: z.string().min(1).optional(),
+  body: z.string().trim().min(3, "Write a few words").max(1000),
+});
+
+export const strikeGuestRemarkSchema = z.object({ remarkId: z.string().min(1) });
+
+export const setGuestStaffTagSchema = z.object({
+  guestId: z.string().min(1),
+  tag: z.enum(["VIP", "REGULAR", "CAUTION", "DO_NOT_BOOK"]).nullable(),
+});

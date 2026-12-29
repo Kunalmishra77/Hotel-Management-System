@@ -57,6 +57,8 @@ export type EnqueueArgs = {
   toAddress: string;
   body: string;
   scheduledFor?: Date | null;
+  /** Attach this invoice's PDF when the worker sends (EMAIL only, 06 FR-8c). */
+  attachInvoiceId?: string | null;
 };
 
 /**
@@ -84,7 +86,10 @@ export async function enqueueRendered(tx: Tx, args: EnqueueArgs): Promise<string
     aggregateId: log.id,
     propertyId: args.propertyId,
     // body is content, not a log line — stored on the event for the worker.
-    payload: { messageLogId: log.id, channel: args.channel, templateKey: args.templateKey, category: args.category, body: args.body },
+    payload: {
+      messageLogId: log.id, channel: args.channel, templateKey: args.templateKey, category: args.category, body: args.body,
+      ...(args.attachInvoiceId ? { attachInvoiceId: args.attachInvoiceId } : {}),
+    },
   });
 
   await tx.messageLog.update({ where: { id: log.id }, data: { triggeredByEvent: eventId } });
@@ -106,7 +111,7 @@ export async function enqueueRendered(tx: Tx, args: EnqueueArgs): Promise<string
  */
 export async function deadLetterRender(
   tx: Tx,
-  args: Omit<EnqueueArgs, "body" | "scheduledFor"> & { error: string },
+  args: Omit<EnqueueArgs, "body" | "scheduledFor" | "attachInvoiceId"> & { error: string },
 ): Promise<string> {
   const log = await tx.messageLog.create({
     data: {

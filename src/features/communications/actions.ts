@@ -196,6 +196,7 @@ export async function sendManual(input: unknown): Promise<Result<{ messageLogId:
           body: template.body,
           context,
           scheduledFor: null,
+          attachInvoiceId: data.channel === "EMAIL" ? (data.attachInvoiceId ?? null) : null,
         });
         return { messageLogId: id, deadLettered };
       }),

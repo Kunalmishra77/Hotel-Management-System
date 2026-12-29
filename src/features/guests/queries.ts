@@ -13,7 +13,7 @@
  */
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { authorize } from "@/lib/permissions";
+import { authorize, hasPermission } from "@/lib/permissions";
 import { decryptOptional, keyedHash } from "@/lib/crypto/encryption";
 import { maskContact } from "./domain/masking";
 import { duplicateScore, isProbableDuplicate } from "./domain/dedupe";
@@ -505,4 +505,27 @@ export async function findGuestDuplicates(
       maskedMobile: maskContact(normalizePhone(input.mobile), "mobile"),
       city: row.city,
     }));
+}
+
+export type GuestRemarksView = {
+  staffTag: "VIP" | "REGULAR" | "CAUTION" | "DO_NOT_BOOK" | null;
+  remarks: { id: string; body: string; createdByName: string; createdAt: Date; struck: boolean }[];
+};
+
+/**
+ * 04 FR-20 — the staff-only tag + remarks for a guest, newest first. Internal:
+ * needs `guest:view` (housekeeping/maintenance never see them).
+ */
+export async function getGuestRemarks(user: SessionClaims, guestId: string): Promise<GuestRemarksView | null> {
+  if (!hasPermission(user, "guest:view")) return null;
+  const prisma = db.unscoped();
+  const g = await prisma.guest.findFirst({ where: { id: guestId, orgId: user.orgId, deletedAt: null }, select: { staffTag: true } });
+  if (!g) return null;
+  const rows = await prisma.guestRemark.findMany({
+    where: { guestId, orgId: user.orgId },
+    orderBy: { createdAt: "desc" },
+    take: 50,
+    select: { id: true, body: true, createdByName: true, createdAt: true, struckAt: true },
+  });
+  return { staffTag: g.staffTag, remarks: rows.map((r) => ({ id: r.id, body: r.body, createdByName: r.createdByName, createdAt: r.createdAt, struck: r.struckAt !== null })) };
 }

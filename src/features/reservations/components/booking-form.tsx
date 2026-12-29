@@ -7,6 +7,7 @@
  * money). Mobile-first: numeric keypads, ≥44px actions. Amounts are entered in ₹
  * and submitted as integer paise in hidden fields.
  */
+import { STAFF_TAG_LABEL } from "@/features/guests/domain/staff-tag";
 import { useEffect, useState, useTransition, useActionState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -495,10 +496,22 @@ export function BookingForm({
           <CardHeader className="pb-3"><CardTitle className="text-base">Guest</CardTitle></CardHeader>
           <CardContent className="space-y-3">
             {guest ? (
-              <p className="rounded-md border bg-muted/40 p-3 text-sm" data-testid="selected-guest">
-                {guest.name} · {guest.maskedMobile ?? "—"}{" "}
-                <button type="button" className="text-primary underline" onClick={() => setGuest(null)}>change</button>
-              </p>
+              <>
+                <p className="rounded-md border bg-muted/40 p-3 text-sm" data-testid="selected-guest">
+                  {guest.name} · {guest.maskedMobile ?? "—"}{" "}
+                  <button type="button" className="text-primary underline" onClick={() => setGuest(null)}>change</button>
+                </p>
+                {guest.staffTag || guest.latestRemark ? (
+                  <div
+                    role="note"
+                    className={`rounded-md border p-3 text-sm ${guest.staffTag === "CAUTION" || guest.staffTag === "DO_NOT_BOOK" ? "border-red-400 bg-red-50 text-red-900 dark:bg-red-950/40 dark:text-red-200" : "border-amber-300 bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"}`}
+                    data-testid="selected-guest-remark"
+                  >
+                    {guest.staffTag ? <p className="font-semibold">{STAFF_TAG_LABEL[guest.staffTag]}</p> : null}
+                    {guest.latestRemark ? <p className="mt-0.5 whitespace-pre-wrap">Staff remark: {guest.latestRemark}</p> : null}
+                  </div>
+                ) : null}
+              </>
             ) : newGuest ? (
               <div className="space-y-3">
                 <div className="grid gap-3 sm:grid-cols-3">
@@ -536,7 +549,7 @@ export function BookingForm({
                       <button type="button" onClick={() => setGuest(g)}
                         className="flex min-h-11 w-full items-center justify-between p-3 text-left hover:bg-muted/50"
                         data-testid={`guest-pick-${g.id}`}>
-                        <span>{g.name}</span><span className="text-sm text-muted-foreground">{g.maskedMobile ?? "—"}</span>
+                        <span>{g.name}{g.staffTag ? <span className={`ml-2 rounded px-1.5 py-0.5 text-xs font-medium ${g.staffTag === "CAUTION" || g.staffTag === "DO_NOT_BOOK" ? "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200"}`}>{STAFF_TAG_LABEL[g.staffTag]}</span> : null}</span><span className="text-sm text-muted-foreground">{g.maskedMobile ?? "—"}</span>
                       </button>
                     </li>
                   ))}
