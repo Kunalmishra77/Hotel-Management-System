@@ -90,3 +90,25 @@ export const recordSentimentSchema = z.object({
   score: z.number().min(-1).max(1),
 });
 export type RecordSentimentInput = z.infer<typeof recordSentimentSchema>;
+
+// ===== WhatsApp inbox (12 FR-28..31, client 29 Dec 2026) =====
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM (24-hour)");
+
+export const replyWhatsAppSchema = z.object({
+  conversationId: z.string().min(1),
+  body: z.string().trim().min(1, "Type a message").max(4000),
+});
+export const markWhatsAppReadSchema = z.object({ conversationId: z.string().min(1) });
+export const saveWhatsAppSettingsSchema = z.object({
+  enabled: z.boolean(),
+  officeOpen: hhmm,
+  officeClose: hhmm,
+  inHoursText: z.string().trim().min(1).max(1000),
+  afterHoursText: z.string().trim().min(1).max(1000),
+  cooldownHours: z.coerce.number().int().min(1).max(72),
+});
+export const simulateInboundWhatsAppSchema = z.object({
+  from: z.string().trim().regex(/^\+?\d[\d\s-]{7,16}$/, "Enter a phone number with country code"),
+  text: z.string().trim().min(1).max(1000),
+  name: z.string().trim().max(80).optional(),
+});

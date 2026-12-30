@@ -21,6 +21,7 @@
 import { verifyWebhookSignature } from "@/lib/integrations/inbox";
 import type { Channel } from "@prisma/client";
 import { smtpEmailProvider } from "./smtp";
+import { metaCloudWhatsAppProvider } from "./meta-cloud";
 import type { MessagingAccountConfig, MessagingProvider, OutboundMessage, SendResult } from "./types";
 
 /** The external prerequisite each channel needs before it can go live. */
@@ -45,6 +46,11 @@ export function liveProvider(
   // in the environment. See ADR 0001-smtp-email.
   if (channel === "EMAIL" && provider === "smtp") {
     return smtpEmailProvider(config);
+  }
+  // WhatsApp via the Meta Cloud API (12 FR-26) — session messages wired; the
+  // WABA + template approvals stay the client's external steps.
+  if (channel === "WHATSAPP" && provider === "meta_cloud") {
+    return metaCloudWhatsAppProvider(config);
   }
 
   const notImplemented = async (_message: OutboundMessage): Promise<SendResult> => ({

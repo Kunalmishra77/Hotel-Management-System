@@ -59,6 +59,8 @@ export type EnqueueArgs = {
   scheduledFor?: Date | null;
   /** Attach this invoice's PDF when the worker sends (EMAIL only, 06 FR-8c). */
   attachInvoiceId?: string | null;
+  /** WhatsApp inbox: a free-text session message tied to an inbox row (12 FR-26/28). */
+  whatsAppMessageId?: string | null;
 };
 
 /**
@@ -89,6 +91,7 @@ export async function enqueueRendered(tx: Tx, args: EnqueueArgs): Promise<string
     payload: {
       messageLogId: log.id, channel: args.channel, templateKey: args.templateKey, category: args.category, body: args.body,
       ...(args.attachInvoiceId ? { attachInvoiceId: args.attachInvoiceId } : {}),
+      ...(args.whatsAppMessageId ? { session: true, whatsAppMessageId: args.whatsAppMessageId } : {}),
     },
   });
 
@@ -111,7 +114,7 @@ export async function enqueueRendered(tx: Tx, args: EnqueueArgs): Promise<string
  */
 export async function deadLetterRender(
   tx: Tx,
-  args: Omit<EnqueueArgs, "body" | "scheduledFor" | "attachInvoiceId"> & { error: string },
+  args: Omit<EnqueueArgs, "body" | "scheduledFor" | "attachInvoiceId" | "whatsAppMessageId"> & { error: string },
 ): Promise<string> {
   const log = await tx.messageLog.create({
     data: {

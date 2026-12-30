@@ -76,7 +76,12 @@ export async function dispatchQueuedMessages(
       continue;
     }
     const orgId = event.orgId;
-    const body = String((event.payload as Record<string, unknown>)?.body ?? "");
+    const payload = (event.payload ?? {}) as Record<string, unknown>;
+    const body = String(payload.body ?? "");
+    // A WhatsApp inbox reply / auto-reply is a free-text SESSION message (12 FR-26):
+    // no approved template needed — the inbox already checked the 24-hour window.
+    const session = payload.session === true;
+    const waMessageId = typeof payload.whatsAppMessageId === "string" ? payload.whatsAppMessageId : null;
 
     const account = await db.messagingAccount.findFirst({ where: { orgId, channel: row.channel } });
     const provider = resolveMessagingProvider(
@@ -85,11 +90,11 @@ export async function dispatchQueuedMessages(
 
     // FR-9: live WhatsApp/SMS requires an approved providerTemplateId.
     let providerTemplateId: string | null = null;
-    if (row.templateKey) {
+    if (row.templateKey && !session) {
       const templates = await templatesForKey(orgId, row.templateKey);
       providerTemplateId = templates.find((t) => t.channel === row.channel && t.providerTemplateId)?.providerTemplateId ?? null;
     }
-    if (provider.isLive && LIVE_TEMPLATE_CHANNELS.has(row.channel) && !providerTemplateId) {
+    if (provider.isLive && LIVE_TEMPLATE_CHANNELS.has(row.channel) && !providerTemplateId && !session) {
       await runWithSystemContext(orgId, () =>
         db.$transaction(async (tx) => {
           await tx.messageLog.update({ where: { id: row.id }, data: { status: "FAILED", error: "TEMPLATE_NOT_APPROVED", deadLetteredAt: now } });
@@ -104,7 +109,7 @@ export async function dispatchQueuedMessages(
     const attachments =
       row.channel === "EMAIL" && typeof attachInvoiceId === "string" ? await invoiceAttachment(attachInvoiceId) : undefined;
     const message: OutboundMessage = { channel: row.channel, toAddress: row.toAddress, body, providerTemplateId, templateKey: row.templateKey, attachments };
-    const send = await provider.sendTemplate(message);
+    const send = session ? await provider.sendSession(message) : await provider.sendTemplate(message);
 
     if (send.ok) {
       // Sandbox (mock) is not live → deterministic DELIVERED with no webhook.
@@ -112,6 +117,7 @@ export async function dispatchQueuedMessages(
       await runWithSystemContext(orgId, () =>
         db.$transaction(async (tx) => {
           await tx.messageLog.update({ where: { id: row.id }, data: { status: finalStatus, providerRef: send.providerRef, error: null, attempts: row.attempts + 1 } });
+          if (waMessageId) await tx.whatsAppMessage.update({ where: { id: waMessageId }, data: { status: finalStatus, providerMessageId: send.providerRef } });
           await writeAudit(tx, { action: "communication:send", entityType: "MessageLog", entityId: row.id, propertyId: row.propertyId, orgId, after: { status: finalStatus } });
         }),
       );
@@ -128,6 +134,7 @@ export async function dispatchQueuedMessages(
           where: { id: row.id },
           data: { status: deadLetter ? "FAILED" : "QUEUED", error: send.error, attempts, deadLetteredAt: deadLetter ? now : null },
         });
+        if (deadLetter && waMessageId) await tx.whatsAppMessage.update({ where: { id: waMessageId }, data: { status: "FAILED" } });
         if (deadLetter) {
           await writeAudit(tx, { action: "communication:send", entityType: "MessageLog", entityId: row.id, propertyId: row.propertyId, orgId, after: { status: "FAILED", attempts } });
         }

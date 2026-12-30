@@ -853,6 +853,7 @@ model Guest {
   accounts      GuestAccount[]
   addOnRequests AddOnRequest[]
   remarks       GuestRemark[]
+  whatsAppConversations WhatsAppConversation[]
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -1784,6 +1785,64 @@ model CommunicationConsent {
   updatedAt       DateTime      @updatedAt
 
   @@unique([guestId, channel])
+}
+
+// ===== 12 WhatsApp inbox (FR-26..31, client 29 Dec 2026) =====
+// One conversation per WhatsApp number (org-wide: one business number serves
+// every property). The number and every message body are encrypted at rest;
+// `phoneHash` (keyed) is the only lookup. `propertyId` = the matched guest's
+// latest stay's property, for scoping (null = not linked to a guest yet).
+model WhatsAppConversation {
+  id              String            @id @default(cuid())
+  orgId           String
+  propertyId      String?
+  guestId         String?
+  guest           Guest?            @relation(fields: [guestId], references: [id], onDelete: SetNull)
+  phoneEnc        String // encrypted wa_id (digits, country code first)
+  phoneHash       String
+  profileNameEnc  String? // WhatsApp profile name, encrypted
+  lastInboundAt   DateTime? // opens Meta's 24-hour reply window
+  lastMessageAt   DateTime          @default(now())
+  lastAutoReplyAt DateTime?
+  lastStaffReplyAt DateTime?
+  unreadCount     Int               @default(0)
+  createdAt       DateTime          @default(now())
+  messages        WhatsAppMessage[]
+
+  @@unique([orgId, phoneHash])
+  @@index([orgId, lastMessageAt])
+  @@index([guestId])
+}
+
+model WhatsAppMessage {
+  id                String               @id @default(cuid())
+  conversationId    String
+  conversation      WhatsAppConversation @relation(fields: [conversationId], references: [id], onDelete: Restrict)
+  direction         String // IN | OUT
+  bodyEnc           String // encrypted text
+  providerMessageId String?              @unique // wamid — dedupes inbound + matches statuses
+  status            String               @default("RECEIVED") // RECEIVED | QUEUED | SENT | DELIVERED | READ | FAILED
+  autoReply         Boolean              @default(false)
+  sentById          String?
+  sentByName        String?
+  messageLogId      String?              @unique
+  createdAt         DateTime             @default(now())
+
+  @@index([conversationId, createdAt])
+}
+
+model WhatsAppSettings {
+  id             String   @id @default(cuid())
+  orgId          String   @unique
+  enabled        Boolean  @default(false)
+  officeOpen     String   @default("09:00")
+  officeClose    String   @default("21:00")
+  timezone       String   @default("Asia/Kolkata")
+  inHoursText    String
+  afterHoursText String
+  cooldownHours  Int      @default(12)
+  updatedById    String?
+  updatedAt      DateTime @updatedAt
 }
 
 model MessagingAccount {

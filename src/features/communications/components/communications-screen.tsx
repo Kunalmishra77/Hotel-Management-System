@@ -7,7 +7,9 @@
  */
 import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import Link from "next/link";
 import { PageHeader } from "@/components/ui/page-header";
+import { Button } from "@/components/ui/button";
 import { CampaignBuilder } from "./campaign-builder";
 import { MessageLog, type LogRow } from "./message-log";
 
@@ -42,6 +44,7 @@ export function CommunicationsScreen(props: {
       <PageHeader
         title="Communications"
         description={`Guest messaging — templates, event automations, campaigns and the delivery log${props.propertyId ? " for this property" : " across all properties"}.`}
+        actions={<Button asChild size="sm" variant="outline"><Link href="/communications/whatsapp">WhatsApp inbox</Link></Button>}
       />
 
       <div className="flex gap-1 overflow-x-auto" role="tablist">

@@ -35,6 +35,13 @@ Test-first for render/consent/schedule logic. Sending always off the write path.
 - [x] T-22 Templates + automations + campaign builder (consent preview). (AC-12)
 - [x] T-23 Message log with status filters.
 
+## Addendum 2026-12-30 — WhatsApp inbox + auto-reply (FR-26..31)
+- [x] T-26 Schema: `WhatsAppConversation`, `WhatsAppMessage`, `WhatsAppSettings` + migration.
+- [x] T-27 Pure domain: `meta-webhook.ts` (parse Meta payload), `auto-reply.ts` (office hours, cooldown, STOP/START, 24-h window) + unit tests.
+- [x] T-28 `lib/messaging/meta-cloud.ts` adapter (session send, signature verify) + webhook GET verify / POST Meta branch.
+- [x] T-29 Inbox core: ingest inbound (guest match, dedupe, encrypt, unread), auto-reply + STOP via the outbox; dispatch session path updates the message status.
+- [x] T-30 Actions + queries: reply, mark read, settings, simulate (sandbox); inbox page + settings card.
+
 ## E2E
 - [x] T-24 Journey: booking → confirmation queued (sandbox) → delivery webhook → status DELIVERED; opt-out suppresses marketing. (AC-1/2/5/9)
 

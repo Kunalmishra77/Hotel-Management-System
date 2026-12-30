@@ -7,11 +7,24 @@
  * `[provider]` segment selects which MessagingAccount config verifies + routes.
  */
 import { handleMessagingWebhook } from "@/features/communications/webhook";
+import { handleMetaWebhook, verifyMetaSubscription } from "@/features/communications/whatsapp-webhook";
 import { isDomainError, ErrorCode } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+/** Meta's subscription handshake (12 FR-27): echo hub.challenge on a matching verify token. */
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ provider: string }> },
+): Promise<Response> {
+  const { provider } = await context.params;
+  if (provider !== "meta_cloud") return new Response("not found", { status: 404 });
+  const challenge = verifyMetaSubscription(new URL(request.url).searchParams);
+  if (challenge == null) return new Response("forbidden", { status: 403 });
+  return new Response(challenge, { status: 200, headers: { "content-type": "text/plain" } });
+}
 
 export async function POST(
   request: Request,
@@ -23,6 +36,10 @@ export async function POST(
     request.headers.get("x-webhook-signature") ?? request.headers.get("x-hub-signature-256") ?? "";
 
   try {
+    if (provider === "meta_cloud") {
+      const outcome = await handleMetaWebhook(rawBody, request.headers.get("x-hub-signature-256") ?? "");
+      return Response.json({ status: outcome.status }, { status: 200 });
+    }
     const outcome = await handleMessagingWebhook({ provider, rawBody, signature });
     return Response.json({ status: outcome.status }, { status: 200 });
   } catch (e) {
