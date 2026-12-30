@@ -632,6 +632,7 @@ model Reservation {
   guestMessages      GuestMessage[]
   accompanyingGuests ReservationGuest[]
   extensions         StayExtension[]
+  otaVouchers        OtaVoucherRecord[]
 
   notes     String?
   createdAt DateTime @default(now())
@@ -761,6 +762,40 @@ model StayExtension {
 
   @@index([reservationId])
   @@index([propertyId])
+}
+
+// An OTA voucher PDF attached to a booking (03 FR-OV-4..6, client 29 Dec 2026):
+// the voucher's own figures — what the guest paid the OTA, what the OTA keeps and
+// what it remits — plus the company the GST bill is raised to (MyBiz). Insert-only:
+// a re-upload adds a newer row; the newest is the one shown. The PDF lives in
+// encrypted storage (`pdfObjectKey`), never in the row.
+model OtaVoucherRecord {
+  id                   String        @id @default(cuid())
+  propertyId           String
+  reservationId        String
+  reservation          Reservation   @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  source               BookingSource
+  channelRef           String
+  bookedVia            String?
+  grossPaise           BigInt // what the guest paid the OTA (incl. GST)
+  roomChargesPaise     BigInt
+  taxPaise             BigInt
+  commissionPaise      BigInt?
+  gstOnCommissionPaise BigInt?
+  tcsPaise             BigInt?
+  tdsPaise             BigInt?
+  payablePaise         BigInt? // what the OTA remits to the property
+  customerName         String?
+  customerAddress      String?
+  customerGstin        String?
+  pdfObjectKey         String
+  pdfChecksum          String
+  uploadedById         String?
+  createdAt            DateTime      @default(now())
+
+  @@index([reservationId, createdAt])
+  @@index([propertyId])
+  @@index([channelRef])
 }
 
 // ===================== 04 GUEST CRM / 05 GUEST HISTORY =======================

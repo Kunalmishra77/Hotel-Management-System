@@ -14,6 +14,9 @@ import { createReservation } from "./actions";
 import { createGuest } from "@/features/guests/actions";
 import { searchGuests } from "@/features/guests/queries";
 import { lastStayRate } from "./last-stay-rate";
+import { logger } from "@/lib/logger";
+import { readVoucherPdf } from "./voucher-pdf";
+import { attachVoucherCore } from "./voucher-core";
 
 const BOOKING_SOURCES = ["WALK_IN", "DIRECT", "PHONE", "CORPORATE", "WEBSITE", "BOOKING_COM", "MAKEMYTRIP", "AGODA", "GOIBIBO", "EXPEDIA", "AIRBNB", "TRAVEL_AGENT"] as const;
 type BookingSourceValue = (typeof BOOKING_SOURCES)[number];
@@ -98,6 +101,19 @@ export async function createReservationFormAction(
   });
 
   if (!result.ok) return { status: "error", message: result.error.message };
+  // An uploaded OTA voucher PDF is saved on the new booking (03 FR-OV-4). Best-effort:
+  // the booking is already made — a voucher problem never undoes it (it can be
+  // attached again from the folio).
+  const voucherFile = formData.get("voucherPdf");
+  if (voucherFile instanceof Blob && voucherFile.size > 0) {
+    try {
+      const user = await requireUser();
+      const { bytes, voucher } = await readVoucherPdf(voucherFile);
+      await attachVoucherCore(user, result.data.id, bytes, voucher);
+    } catch (e) {
+      logger.warn("booking.voucher_attach_failed", { reservationId: result.data.id, reason: e instanceof Error ? e.message : "unknown" });
+    }
+  }
   // "Book & check in now" (walk-in) jumps straight into the guided check-in;
   // otherwise land on the board.
   const checkInNow = formData.get("checkInNow") === "true";

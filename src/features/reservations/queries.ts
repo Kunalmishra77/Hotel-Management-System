@@ -5,7 +5,7 @@
  */
 import { canonicalNationality, isForeignNationality } from "@/lib/nationality";
 import { db } from "@/lib/db";
-import { authorize, hasPermission } from "@/lib/permissions";
+import { authorize, can, hasPermission } from "@/lib/permissions";
 import { availabilityGrid, type AvailabilityGrid } from "./availability-grid";
 import { resolveStorageAdapter } from "@/lib/storage";
 import { NotFoundError } from "@/lib/errors";
@@ -906,3 +906,50 @@ export async function roomAvailabilityCalendar(
   return availabilityGrid(db.scoped(user), { ...input, showGuest: hasPermission(user, "reservation:view") });
 }
 export type { AvailabilityGrid } from "./availability-grid";
+
+/** The newest OTA voucher attached to a stay (03 FR-OV-5). Money only with report:view-financial. */
+export type OtaVoucherView = {
+  id: string;
+  source: string;
+  channelRef: string;
+  bookedVia: string | null;
+  uploadedAt: Date;
+  grossPaise: number;
+  roomChargesPaise: number;
+  taxPaise: number;
+  /** Null when the user can't see financials or the voucher didn't print them. */
+  deductions: { commissionPaise: number; gstOnCommissionPaise: number; tcsPaise: number; tdsPaise: number } | null;
+  payablePaise: number | null;
+  customer: { name: string; address: string | null; gstin: string | null } | null;
+  count: number;
+};
+
+export async function getOtaVoucher(user: SessionClaims, reservationId: string): Promise<OtaVoucherView | null> {
+  const rows = await db.scoped(user).otaVoucherRecord.findMany({
+    where: { reservationId },
+    orderBy: { createdAt: "desc" },
+    take: 20,
+  });
+  const v = rows[0];
+  if (!v) return null;
+  authorize(user, "reservation:view", v.propertyId);
+  const financial = can(user, "report:view-financial", v.propertyId);
+  const n = (x: bigint | null) => (x === null ? null : Number(x));
+  const hasDeductions = v.commissionPaise !== null && v.gstOnCommissionPaise !== null && v.tcsPaise !== null && v.tdsPaise !== null;
+  return {
+    id: v.id,
+    source: v.source,
+    channelRef: v.channelRef,
+    bookedVia: v.bookedVia,
+    uploadedAt: v.createdAt,
+    grossPaise: Number(v.grossPaise),
+    roomChargesPaise: Number(v.roomChargesPaise),
+    taxPaise: Number(v.taxPaise),
+    deductions: financial && hasDeductions
+      ? { commissionPaise: Number(v.commissionPaise), gstOnCommissionPaise: Number(v.gstOnCommissionPaise), tcsPaise: Number(v.tcsPaise), tdsPaise: Number(v.tdsPaise) }
+      : null,
+    payablePaise: financial ? n(v.payablePaise) : null,
+    customer: v.customerName ? { name: v.customerName, address: v.customerAddress, gstin: v.customerGstin } : null,
+    count: rows.length,
+  };
+}

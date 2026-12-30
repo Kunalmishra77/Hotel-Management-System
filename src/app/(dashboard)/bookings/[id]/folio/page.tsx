@@ -3,14 +3,16 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { requirePermission } from "@/lib/auth/guard";
 import { db } from "@/lib/db";
-import { getReservation, listStayExtensions } from "@/features/reservations/queries";
+import { getOtaVoucher, getReservation, listStayExtensions } from "@/features/reservations/queries";
+import { OtaVoucherCard } from "@/features/reservations/components/ota-voucher-card";
+import { stateFromGstin } from "@/lib/gstin";
+import { can, hasPermission } from "@/lib/permissions";
 import { stayChannels } from "@/features/reservations/domain/stay-channels";
 import { getFolio } from "@/features/billing/queries";
 import { getCompanyCredit } from "@/features/reservations/company-credit";
 import { listActiveAddOns } from "@/features/add-ons/queries";
 import { FolioScreen } from "@/features/billing/components/folio-screen";
 import { CreateBillButton } from "@/features/billing/components/create-bill-button";
-import { hasPermission } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
 import { otaPayoutForStay } from "@/features/reports/ota-payout";
 import { OtaPayoutCard } from "@/features/reports/components/ota-payout-card";
@@ -45,13 +47,19 @@ export default async function FolioPage({ params }: { params: Promise<{ id: stri
 
   const folio = await getFolio(user, folioRow.id);
   if (!folio) notFound();
-  const [addOns, company, payouts, extensions] = await Promise.all([
+  const [addOns, company, payouts, extensions, voucher] = await Promise.all([
     listActiveAddOns(folioRow.propertyId),
     getCompanyCredit(user, id),
     // What the OTA remits after its commission — owner/accounts only (financial).
     hasPermission(user, "report:view-financial") ? otaPayoutForStay(user, id) : Promise.resolve([]),
     listStayExtensions(user, id),
+    getOtaVoucher(user, id),
   ]);
+  // The voucher card shows on a stay with MakeMyTrip / Goibibo nights, or once a voucher is attached.
+  const VOUCHER_CHANNELS = new Set(["MAKEMYTRIP", "GOIBIBO"]);
+  const voucherStay = !!voucher || VOUCHER_CHANNELS.has(reservation.source) || extensions.some((e) => VOUCHER_CHANNELS.has(e.source));
+  const canAttachVoucher = can(user, "reservation:modify", folioRow.propertyId) || can(user, "reservation:create", folioRow.propertyId);
+  const billedGrossPaise = voucher ? (payouts.find((p) => p.source === voucher.source)?.grossPaise ?? null) : null;
   return (
     <>
       <FolioScreen
@@ -60,6 +68,10 @@ export default async function FolioPage({ params }: { params: Promise<{ id: stri
         reservationId={id}
         company={company}
         rateChannels={stayChannels(reservation.source, extensions, reservation.checkInDate, reservation.checkOutDate)}
+        otaCustomer={voucher?.customer ? {
+          source: voucher.source, name: voucher.customer.name, gstin: voucher.customer.gstin,
+          address: voucher.customer.address, state: voucher.customer.gstin ? stateFromGstin(voucher.customer.gstin) : null,
+        } : null}
         addOns={addOns.map((a) => ({ id: a.id, name: a.name, pricePaise: a.pricePaise }))}
         stay={{
           code: reservation.code,
@@ -84,6 +96,7 @@ export default async function FolioPage({ params }: { params: Promise<{ id: stri
           arrivalGuaranteed: reservation.arrivalGuaranteed,
         }}
       />
+      {voucherStay ? <OtaVoucherCard reservationId={id} voucher={voucher} canAttach={canAttachVoucher} billedGrossPaise={billedGrossPaise} /> : null}
       <OtaPayoutCard payouts={payouts} />
     </>
   );

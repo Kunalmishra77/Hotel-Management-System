@@ -32,7 +32,19 @@ export type OtaVoucher = {
   prepaid: boolean;
   /** Pre-GST rate per night = room charges ÷ nights, rounded to the paisa. */
   ratePaise: number;
+  /** "MakeMyTrip" | "Goibibo" | "MyBiz" (MyBiz = MMT's corporate channel). */
+  bookedVia: string;
+  /**
+   * What the OTA keeps, as printed in the voucher's Final Calculation (FR-OV-4).
+   * gross − commission − GST on it − TCS − TDS = payable. Null when not printed.
+   */
+  deductions: OtaDeductions | null;
+  /** "Customer GST Details" — the company the GST bill is raised to (MyBiz). */
+  customer: VoucherCustomer | null;
 };
+
+export type OtaDeductions = { commissionPaise: number; gstOnCommissionPaise: number; tcsPaise: number; tdsPaise: number };
+export type VoucherCustomer = { name: string; address: string | null; gstin: string };
 
 export type VoucherParse = { ok: true; voucher: OtaVoucher } | { ok: false; reason: string };
 
@@ -50,6 +62,26 @@ function minusDays(iso: string, n: number): string {
 /** "₹ 8,330.94" → 833094 paise (Decimal, never float). */
 function rupeesToPaise(s: string): number {
   return new Decimal(s.replace(/,/g, "")).times(100).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();
+}
+/** The first ₹ amount right after a label (up to `gap` non-₹ characters between). */
+function amountNear(text: string, label: RegExp, gap = 80): number | null {
+  const m = text.match(new RegExp(`${label.source}[^₹]{0,${gap}}₹\\s*([\\d,]+(?:\\.\\d+)?)`, "i"));
+  return m ? rupeesToPaise(m[1]!) : null;
+}
+function readDeductions(text: string): OtaDeductions | null {
+  const commissionPaise = amountNear(text, /\b5\. Go-?MMT Commission/, 10);
+  const gstOnCommissionPaise = amountNear(text, /\b6\. GST on Commission/);
+  const tcsPaise = amountNear(text, /\b7\. TCS\b/, 20);
+  const tdsPaise = amountNear(text, /\b8\. TDS\b/, 20);
+  if (commissionPaise === null || gstOnCommissionPaise === null || tcsPaise === null || tdsPaise === null) return null;
+  return { commissionPaise, gstOnCommissionPaise, tcsPaise, tdsPaise };
+}
+function readCustomer(text: string): VoucherCustomer | null {
+  const m = text.match(/Customer GST Details COMPANY NAME (.+?) COMPANY ADDRESS (.*?) COMPANY GSTI?N ([0-9]{2}[A-Z0-9]{13})\b/i);
+  if (!m) return null;
+  // The PDF wraps the address and leaves empty fields as ", ," — tidy both.
+  const address = m[2]!.replace(/(\s*,)+/g, ",").replace(/,(?=\S)/g, ", ").replace(/^[\s,]+|[\s,]+$/g, "").trim();
+  return { name: m[1]!.trim(), address: address || null, gstin: m[3]!.toUpperCase() };
 }
 function amountAfter(text: string, label: RegExp): number | null {
   const m = text.match(new RegExp(`${label.source}[^₹]{0,30}₹\\s*([\\d,]+(?:\\.\\d+)?)`, "i"));
@@ -101,6 +133,9 @@ export function parseOtaVoucher(raw: string): VoucherParse {
       payablePaise: amountAfter(text, /Payable to Property \(A-B-C\)/),
       prepaid: /Paid Online/i.test(text) && !/Pay at Hotel/i.test(text),
       ratePaise: new Decimal(roomCharges).div(nights).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber(),
+      bookedVia: /mybiz/i.test(via) ? "MyBiz" : /goibibo/i.test(via) ? "Goibibo" : "MakeMyTrip",
+      deductions: readDeductions(text),
+      customer: readCustomer(text),
     },
   };
 }

@@ -60,6 +60,7 @@ export function FolioScreen({
   stay,
   company = null,
   rateChannels = [],
+  otaCustomer = null,
 }: {
   folio: FolioView;
   guestName: string;
@@ -70,6 +71,11 @@ export function FolioScreen({
   stay?: FolioStay;
   /** The stay's nights by channel — two or more → "Fix room rate" asks which nights. */
   rateChannels?: StayChannel[];
+  /**
+   * The company on the stay's OTA voucher (MyBiz "Customer GST Details", 03
+   * FR-OV-6): the first bill of that OTA's nights is made out to it.
+   */
+  otaCustomer?: { source: string; name: string; gstin: string | null; address: string | null; state: string | null } | null;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -99,6 +105,11 @@ export function FolioScreen({
   // A revised bill starts from the last bill's name/GSTIN (it may have been a
   // company bill); a first bill starts from the guest's name.
   const lastBill = [...folio.invoices].reverse().find((i) => i.type === "TAX_INVOICE") ?? null;
+  // Bill of the voucher's OTA nights, never issued yet → start from the voucher's company.
+  const otaBillPart = invoicePart ?? (!split ? (stay?.source ?? null) : null);
+  const useOtaCustomer =
+    !!otaCustomer && otaBillPart === otaCustomer.source &&
+    !folio.invoices.some((i) => i.type === "TAX_INVOICE" && (i.billPart === otaCustomer.source || (!split && i.billPart === null)));
   const generate = (v: BillToSubmit) => {
     setError(null);
     start(async () => {
@@ -319,7 +330,10 @@ export function FolioScreen({
       )}
       {mode === "invoice" && (
         <BillToForm
-          initial={lastBill || !company ? billToFromInvoice(lastBill, guestName) : {
+          initial={useOtaCustomer && otaCustomer ? {
+            customerName: otaCustomer.name, customerGstin: otaCustomer.gstin ?? "", customerAddress: otaCustomer.address ?? "",
+            customerState: otaCustomer.state ?? "", customerPhone: "", guestName, company: true,
+          } : lastBill || !company ? billToFromInvoice(lastBill, guestName) : {
             customerName: company.name, customerGstin: company.gstin ?? "", customerAddress: company.address ?? "",
             customerState: company.state ?? "", customerPhone: "", guestName, company: true,
           }}

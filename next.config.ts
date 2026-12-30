@@ -8,6 +8,9 @@ const PUBLIC_PAGES = "portal|product|book";
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // OTA voucher PDF text (ADR 0010): load unpdf's bundled pdf.js from node_modules
+  // at runtime instead of re-bundling it into the server build.
+  serverExternalPackages: ["unpdf"],
   experimental: {
     // Server Actions are used for mutations across the app.
     serverActions: { bodySizeLimit: "10mb" }, // ID/scan uploads

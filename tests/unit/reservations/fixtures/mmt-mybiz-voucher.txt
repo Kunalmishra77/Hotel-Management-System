@@ -1,0 +1,123 @@
+Host Voucher
+Woodpecker Apartments Hauz Khas, Delhi
+D 1/3, Ground Floor, Hauz Khas, Near Aurobindo Marg, Delhi, 110016 (opp.
+Nilli Masjid -Hauz Khas), Delhi, IN
+PRIMARY GUEST DETAILS
+Test Guest One
+CHECK-IN CHECK-OUT
+12 Dec '26
+2:00 PM
+14 Dec '26 (2 Nights)
+12:00 PM
+TOTAL NO. OF GUEST(S)
+2 Adults
+BOOKING ID
+NH90000000000001
+BOOKED ON
+08 Dec '26 10:57 PM
+BOOKING STATUS
+Confirmed
+PAYMENT STATUS
+Paid Online
+BOOKED VIA
+MyBiz
+PNR
+0100000001
+Customer GST Details
+COMPANY NAME
+MAKEMYTRIP
+COMPANY ADDRESS
+9TH FLOOR, 909, NAURANG HOUSE 21,
+KG MARG, CONNAUGHT PLACE, NEW
+DELHI, , NEW DELHI 110001
+COMPANY GSTN
+07AADCM5146R3ZV
+PROPERTY GSTN
+07AAACW8105D1ZM
+INVOICE AMOUNT
+₹ 5,842.68
+1 Room(s)
+1 x Bedroom 1
+2 Adults • Breakfast
+Inclusions
+• Complimentary Breakfast included.
+Cancellation Policy
+• Free Cancellation (100% refund) if you cancel this booking before 2026-12-12 13:59:59 (destination time). Cancellations made after 2026-12-12 13:
+59:59 (destination time) will be subject to a hotel fee equal to the 100% of the booking amount.
+Payment
+Property Gross Charges
+₹ 5,842.68
+Payable to Property
+₹ 4,627.41
+Go-MMT will release payment by 13th Dec, 2026. Payment generally takes 3-4 days to get credited to your account post release from our side
+Room wise Payment Breakup (in ₹)
+Date Room
+Charges
+(R)
+Extra
+Adult/Child
+(E)
+Fees &
+Charges
+(F)
+Taxes (T)
+(*inclusive of
+service
+Charges)
+Gross
+Charges
+(G=R+E+F+T)
+Commission
+(*inclusive of
+taxes)
+(C)
+Net Amount
+(G-C)
+Bedroom 1 (Room 1)
+December 12, 2026 2,782.23 0.0 0.0 139.11 2,921.34 590.94 2,330.4
+• DISC @ 7.0% • SAP @ 5.0% • HCP @ 10.0%
+December 13, 2026 2,782.23 0.0 0.0 139.11 2,921.34 590.94 2,330.4
+• DISC @ 7.0% • SAP @ 5.0% • HCP @ 10.0%
+GRAND TOTAL 5,564.46 0.0 0.0 278.22 5,842.68 1,181.89 4,660.79
+Promotion Applied: • DISC - Promotion • SAP - Sp. Audience Promotion • HCP - Coupon Discount
+Final Calculation
+1. Room Charges ₹ 5,564.46
+2. Extra Adult/ Child Charges ₹ 0.0
+3. Property Taxes ₹ 278.22
+4. Service Charges ₹ 0.0
+(A) Property Gross Charges (1+2+3+4) ₹ 5,842.68
+5. Go-MMT Commission ₹ 1,001.6
+6. GST on Commission @ % (Includes IGST/CGST/SGST)18.0 ₹ 180.29
+(B) Go-MMT Commission (including GST) (5+6) ₹ 1,181.89
+7. TCS @ %0.5 ₹ 27.82
+8. TDS @ %0.1 ₹ 5.56
+(C) Tax Deduction (7+8) ₹ 33.38
+Payable to Property (A-B-C) ₹ 4,627.41
+Note :
+• TCS Amount Subject to reconciliation.
+• TDS Amount Subject to reconciliation.
+• As per section 194-O of the Income-tax Act, 1961, read with CBDT Circular no. 20/2023 dt. 28 Dec 2023, MMT has deducted TDS from payments made
+against this booking to Property. As clarified in aforesaid CBDT Circular, Property is not required to deduct TDS from MMT's Commission
+• If TDS has already been deducted from the advance deposited with the property, no further TDS is deducted at the time of booking
+• If the booking is cancelled or changed by guest at a later stage, you will be notified and this confirmation email & MakeMyTrip Booking ID will be null
+and void
+• Property has to issue invoice to customers for 'Property Gross Charges' in compliance with applicable tax laws
+• Under no circumstances, you must charge guests for services listed in this voucher. Only payments for extra services are to be collected from guests
+• Please carry a valid id proof like Aadhar, Driving license, Voter-id card etc. PAN card is not a valid proof.
+Go-MMT Details
+• PAN No : AADCM5146R
+• GSTIN : 06AADCM5146R1ZZ
+• CIN No : U63040HR2000PLC090846
+• Service Category : Reservation services for accommodation
+MakeMyTrip Contact Info
+MakeMyTrip (India) Limited
+19th Floor, Building No. 5
+DLF Cyber City, DLF Phase III
+Gurgaon - 122002, Haryana, India
+India number : 0124-4628747, 0124-5045105 (all network)
+As a privileged MakeMyTrip partner and vendor, you can contact us easily during emergencies on above mentioned exclusive phone numbers. Please use
+these numbers in cases of customer booking discrepancy, facilitating guest check in at Property and other guest related issues. Connect with us on all 7 days
+of the week between 10 am to 7 pm for any assistance you require.
+Kindly avoid calling the above numbers for business development queries. For these, please contact our Business Development Managers.
+Note: Please do not reply to this email. It is an unmonitored mailbox. To ensure that you receive communication related to your bookings from MakeMyTrip
+Group, please add no-reply@go-mmt.com to your contact list and address book.

@@ -43,6 +43,7 @@ export const PROPERTY_SCOPED_MODELS = [
   "Reservation",
   "RoomAllocation",
   "StayExtension",
+  "OtaVoucherRecord",
   "Folio",
   "Payment",
   "InvoiceSeries",
