@@ -90,10 +90,15 @@ export async function dispatchQueuedMessages(
 
     // FR-9: live WhatsApp/SMS requires an approved providerTemplateId.
     let providerTemplateId: string | null = null;
+    let templateLanguage: string | null = null;
     if (row.templateKey && !session) {
       const templates = await templatesForKey(orgId, row.templateKey);
-      providerTemplateId = templates.find((t) => t.channel === row.channel && t.providerTemplateId)?.providerTemplateId ?? null;
+      const linked = templates.find((t) => t.channel === row.channel && t.providerTemplateId);
+      providerTemplateId = linked?.providerTemplateId ?? null;
+      templateLanguage = linked?.language ?? null;
     }
+    // 12 FR-32: the variable values captured at enqueue, in Meta's {{1}}..{{n}} order.
+    const templateParams = Array.isArray(payload.templateParams) ? payload.templateParams.map((p) => String(p)) : undefined;
     if (provider.isLive && LIVE_TEMPLATE_CHANNELS.has(row.channel) && !providerTemplateId && !session) {
       await runWithSystemContext(orgId, () =>
         db.$transaction(async (tx) => {
@@ -108,7 +113,7 @@ export async function dispatchQueuedMessages(
     const attachInvoiceId = (event.payload as Record<string, unknown>)?.attachInvoiceId;
     const attachments =
       row.channel === "EMAIL" && typeof attachInvoiceId === "string" ? await invoiceAttachment(attachInvoiceId) : undefined;
-    const message: OutboundMessage = { channel: row.channel, toAddress: row.toAddress, body, providerTemplateId, templateKey: row.templateKey, attachments };
+    const message: OutboundMessage = { channel: row.channel, toAddress: row.toAddress, body, providerTemplateId, templateLanguage, templateParams, templateKey: row.templateKey, attachments };
     const send = session ? await provider.sendSession(message) : await provider.sendTemplate(message);
 
     if (send.ok) {

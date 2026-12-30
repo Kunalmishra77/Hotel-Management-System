@@ -14,11 +14,12 @@ import { emitEvent } from "@/lib/events";
 import { DomainError, ErrorCode, NotFoundError } from "@/lib/errors";
 import { toResult, type Result } from "@/lib/result";
 import { metaCloudConfigured } from "@/lib/messaging/meta-cloud";
+import { isValidMetaTemplateRef } from "@/lib/messaging/meta-template";
 import { commsDb, withCommsContext } from "./internal";
 import { sessionOpen } from "./domain/auto-reply";
 import { ingestInboundWhatsApp, queueWhatsAppText } from "./whatsapp-inbox";
 import { conversationScope } from "./whatsapp-queries";
-import { markWhatsAppReadSchema, replyWhatsAppSchema, saveWhatsAppSettingsSchema, simulateInboundWhatsAppSchema } from "./schema";
+import { linkWhatsAppTemplateSchema, markWhatsAppReadSchema, replyWhatsAppSchema, saveWhatsAppSettingsSchema, simulateInboundWhatsAppSchema } from "./schema";
 
 export async function replyWhatsApp(input: unknown): Promise<Result<{ messageId: string }>> {
   return toResult(async () => {
@@ -85,5 +86,32 @@ export async function simulateInboundWhatsApp(input: unknown): Promise<Result<{ 
     if (digits.length === 10) digits = `91${digits}`;
     const outcome = await ingestInboundWhatsApp(user.orgId, { from: digits, id: `sim-${randomUUID()}`, at: new Date(), text: data.text, profileName: data.name || null });
     return { stored: outcome === "stored" };
+  });
+}
+
+/**
+ * 12 FR-32 — link a WhatsApp template to the name Meta approved it under
+ * ("booking_confirmation" or "booking_confirmation:en_US"); null unlinks it.
+ */
+export async function linkWhatsAppTemplate(input: unknown): Promise<Result<{ id: string; providerTemplateId: string | null }>> {
+  return toResult(async () => {
+    const data = linkWhatsAppTemplateSchema.parse(input);
+    const user = await requireUser();
+    authorize(user, "communication:template-manage", null);
+    const ref = data.providerTemplateId ? data.providerTemplateId : null;
+    if (ref && !isValidMetaTemplateRef(ref)) {
+      const msg = "Use the template name exactly as on Meta: small letters, numbers and _ only (add :en_US only if Meta shows that language).";
+      throw new DomainError(ErrorCode.VALIDATION_FAILED, msg, { publicMessage: msg });
+    }
+    return withCommsContext(user, () =>
+      commsDb().$transaction(async (tx) => {
+        const before = await tx.messageTemplate.findFirst({ where: { id: data.templateId, orgId: user.orgId, channel: "WHATSAPP" } });
+        if (!before) throw new NotFoundError("WhatsApp template not found");
+        const row = await tx.messageTemplate.update({ where: { id: before.id }, data: { providerTemplateId: ref }, select: { id: true, key: true, providerTemplateId: true } });
+        await emitEvent(tx, { type: "WhatsAppTemplateLinked", aggregateId: row.id, payload: { key: row.key, linked: !!ref } });
+        await writeAudit(tx, { action: "communication:template-manage", entityType: "MessageTemplate", entityId: row.id, before: { providerTemplateId: before.providerTemplateId }, after: { providerTemplateId: ref } });
+        return { id: row.id, providerTemplateId: row.providerTemplateId };
+      }),
+    );
   });
 }

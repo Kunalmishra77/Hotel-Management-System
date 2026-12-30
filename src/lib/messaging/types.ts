@@ -21,6 +21,12 @@ export type OutboundMessage = {
    * only.
    */
   providerTemplateId?: string | null;
+  /**
+   * WhatsApp template body parameters in Meta's {{1}}..{{n}} order, and the
+   * approved template's language code (12 FR-32). Ignored by other channels.
+   */
+  templateParams?: string[];
+  templateLanguage?: string | null;
   /** For correlation/logging metadata only — never sent as content. */
   templateKey?: string | null;
   /**

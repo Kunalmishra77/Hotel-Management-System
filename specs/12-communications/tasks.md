@@ -40,6 +40,7 @@ Test-first for render/consent/schedule logic. Sending always off the write path.
 - [x] T-27 Pure domain: `meta-webhook.ts` (parse Meta payload), `auto-reply.ts` (office hours, cooldown, STOP/START, 24-h window) + unit tests.
 - [x] T-28 `lib/messaging/meta-cloud.ts` adapter (session send, signature verify) + webhook GET verify / POST Meta branch.
 - [x] T-29 Inbox core: ingest inbound (guest match, dedupe, encrypt, unread), auto-reply + STOP via the outbox; dispatch session path updates the message status.
+- [x] T-31 Pure `domain/wa-template.ts` (Meta text, param cleaning, name:lang parse) + tests; params captured at enqueue; Meta adapter `sendTemplate`; dispatch passes params + language; template-link card on Communications → Templates. (FR-32)
 - [x] T-30 Actions + queries: reply, mark read, settings, simulate (sandbox); inbox page + settings card.
 
 ## E2E

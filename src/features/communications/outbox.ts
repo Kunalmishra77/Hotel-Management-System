@@ -11,6 +11,7 @@ import { emitEvent } from "@/lib/events";
 import { writeAudit } from "@/lib/audit";
 import type { AutomationCategory, Channel, Prisma } from "@prisma/client";
 import { renderTemplate, type RenderContext } from "./domain/render";
+import { templateParams } from "./domain/wa-template";
 import type { GuestContact, PropertyMerge } from "./internal";
 
 /** A Prisma tx client that can write a MessageLog + audit + event. */
@@ -61,6 +62,8 @@ export type EnqueueArgs = {
   attachInvoiceId?: string | null;
   /** WhatsApp inbox: a free-text session message tied to an inbox row (12 FR-26/28). */
   whatsAppMessageId?: string | null;
+  /** WhatsApp template parameters in Meta's {{1}}..{{n}} order (12 FR-32). */
+  templateParams?: string[];
 };
 
 /**
@@ -92,6 +95,7 @@ export async function enqueueRendered(tx: Tx, args: EnqueueArgs): Promise<string
       messageLogId: log.id, channel: args.channel, templateKey: args.templateKey, category: args.category, body: args.body,
       ...(args.attachInvoiceId ? { attachInvoiceId: args.attachInvoiceId } : {}),
       ...(args.whatsAppMessageId ? { session: true, whatsAppMessageId: args.whatsAppMessageId } : {}),
+      ...(args.templateParams ? { templateParams: args.templateParams } : {}),
     },
   });
 
@@ -114,7 +118,7 @@ export async function enqueueRendered(tx: Tx, args: EnqueueArgs): Promise<string
  */
 export async function deadLetterRender(
   tx: Tx,
-  args: Omit<EnqueueArgs, "body" | "scheduledFor" | "attachInvoiceId" | "whatsAppMessageId"> & { error: string },
+  args: Omit<EnqueueArgs, "body" | "scheduledFor" | "attachInvoiceId" | "whatsAppMessageId" | "templateParams"> & { error: string },
 ): Promise<string> {
   const log = await tx.messageLog.create({
     data: {
@@ -150,7 +154,10 @@ export async function renderAndEnqueue(
 ): Promise<{ id: string; deadLettered: boolean }> {
   try {
     const rendered = renderTemplate(args.body, args.context);
-    const id = await enqueueRendered(tx, { ...args, body: rendered });
+    // WhatsApp: capture the variable values in Meta's {{1}}..{{n}} order now —
+    // the worker only has the rendered text, and an approved template needs them.
+    const params = args.channel === "WHATSAPP" ? templateParams(args.body, args.context) : undefined;
+    const id = await enqueueRendered(tx, { ...args, body: rendered, templateParams: params });
     return { id, deadLettered: false };
   } catch (e) {
     // Re-throw non-render errors; only RENDER_MISSING_VAR dead-letters here.

@@ -112,3 +112,9 @@ export const simulateInboundWhatsAppSchema = z.object({
   text: z.string().trim().min(1).max(1000),
   name: z.string().trim().max(80).optional(),
 });
+
+/** 12 FR-32 — link a WhatsApp template to its Meta-approved name (null = unlink). */
+export const linkWhatsAppTemplateSchema = z.object({
+  templateId: z.string().min(1),
+  providerTemplateId: z.string().trim().max(520).nullable(),
+});

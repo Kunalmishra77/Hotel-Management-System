@@ -10,13 +10,15 @@
  *
  * What it sends: free-text SESSION messages (inbox replies, auto-replies) — Meta
  * allows these only inside the 24-hour window, which the inbox checks first.
- * Approved TEMPLATE sends (messages outside the window, automations) need each
- * template's variables mapped to Meta's numbered parameters; until that is set up
- * per approved template, a template send fails honestly (never silently).
+ * Approved TEMPLATE sends (messages outside the window, automations — FR-32): the
+ * MessageTemplate's `providerTemplateId` is the Meta template name (optionally
+ * `name:lang`), and the body parameters were captured at enqueue in {{1}}..{{n}}
+ * order. Meta's error codes come back as staff-readable reasons.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Channel } from "@prisma/client";
 import { logger } from "@/lib/logger";
+import { metaTemplateError, parseProviderTemplate } from "./meta-template";
 import type { MessagingAccountConfig, MessagingProvider, OutboundMessage, SendResult } from "./types";
 
 const GRAPH = "https://graph.facebook.com/v21.0";
@@ -39,46 +41,60 @@ export function metaCloudConfigured(env: NodeJS.ProcessEnv = process.env): boole
   return !!(env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID && env.WHATSAPP_APP_SECRET);
 }
 
+/** Meta Cloud API body for an approved template with body parameters (12 FR-32). */
+export function metaTemplatePayload(to: string, name: string, language: string, params: string[]): Record<string, unknown> {
+  return {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to: waNumber(to),
+    type: "template",
+    template: {
+      name,
+      language: { code: language },
+      ...(params.length ? { components: [{ type: "body", parameters: params.map((text) => ({ type: "text", text })) }] } : {}),
+    },
+  };
+}
+
+/** POST one message to the Cloud API. Logs Meta's error code only — never the address or text. */
+async function postMessage(payload: Record<string, unknown>, kind: "session" | "template"): Promise<SendResult> {
+  const token = process.env.WHATSAPP_ACCESS_TOKEN;
+  const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  if (!token || !phoneId) return { ok: false, error: "WhatsApp not configured — set WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID." };
+  try {
+    const res = await fetch(`${GRAPH}/${encodeURIComponent(phoneId)}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const json = (await res.json().catch(() => ({}))) as { messages?: { id?: string }[]; error?: { code?: number } };
+    const id = json.messages?.[0]?.id;
+    if (res.ok && id) return { ok: true, providerRef: id };
+    logger.error("whatsapp.send_failed", { kind, http: res.status, code: json.error?.code ?? null });
+    return { ok: false, error: metaTemplateError(json.error?.code) ?? `WhatsApp send failed (${json.error?.code ?? res.status}).` };
+  } catch (e) {
+    logger.error("whatsapp.send_failed", { kind, reason: e instanceof Error ? e.name : "unknown" });
+    return { ok: false, error: "WhatsApp send failed (network)." };
+  }
+}
+
 export function metaCloudWhatsAppProvider(_config: MessagingAccountConfig): MessagingProvider {
   const channel: Channel = "WHATSAPP";
-
-  const sendSession = async (message: OutboundMessage): Promise<SendResult> => {
-    const token = process.env.WHATSAPP_ACCESS_TOKEN;
-    const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-    if (!token || !phoneId) return { ok: false, error: "WhatsApp not configured — set WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID." };
-    try {
-      const res = await fetch(`${GRAPH}/${encodeURIComponent(phoneId)}/messages`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messaging_product: "whatsapp",
-          recipient_type: "individual",
-          to: waNumber(message.toAddress),
-          type: "text",
-          text: { preview_url: false, body: message.body.slice(0, 4096) },
-        }),
-        signal: AbortSignal.timeout(15_000),
-      });
-      const json = (await res.json().catch(() => ({}))) as { messages?: { id?: string }[]; error?: { code?: number; message?: string } };
-      const id = json.messages?.[0]?.id;
-      if (res.ok && id) return { ok: true, providerRef: id };
-      // Meta error codes only (no address / body in the log).
-      logger.error("whatsapp.send_failed", { http: res.status, code: json.error?.code ?? null });
-      if (json.error?.code === 131047) return { ok: false, error: "WhatsApp 24-hour window closed — only an approved template can be sent now." };
-      return { ok: false, error: `WhatsApp send failed (${json.error?.code ?? res.status}).` };
-    } catch (e) {
-      logger.error("whatsapp.send_failed", { reason: e instanceof Error ? e.name : "unknown" });
-      return { ok: false, error: "WhatsApp send failed (network)." };
-    }
-  };
-
   return {
     name: "meta_cloud:whatsapp",
     channel,
     isLive: true,
-    sendSession,
-    async sendTemplate() {
-      return { ok: false, error: "WhatsApp template sending isn't set up yet — map the approved template's variables first." };
+    sendSession: (message: OutboundMessage) =>
+      postMessage(
+        { messaging_product: "whatsapp", recipient_type: "individual", to: waNumber(message.toAddress), type: "text", text: { preview_url: false, body: message.body.slice(0, 4096) } },
+        "session",
+      ),
+    async sendTemplate(message: OutboundMessage): Promise<SendResult> {
+      if (!message.providerTemplateId) return { ok: false, error: "TEMPLATE_NOT_APPROVED" };
+      const { name, language } = parseProviderTemplate(message.providerTemplateId, message.templateLanguage ?? "en");
+      if (!name) return { ok: false, error: "WhatsApp template name is empty." };
+      return postMessage(metaTemplatePayload(message.toAddress, name, language, message.templateParams ?? []), "template");
     },
     verifyWebhook: ({ rawBody, signature }) => verifyMetaSignature(rawBody, signature, process.env.WHATSAPP_APP_SECRET ?? ""),
     async deliveryStatus() {
