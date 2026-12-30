@@ -121,6 +121,7 @@ async function enqueueForAutomation(args: {
       templateKey: automation.templateKey,
       toAddress,
       body: template.body,
+      waLayout: template.waLayout,
       context,
       scheduledFor,
     }),
@@ -197,7 +198,7 @@ async function handlePaymentDue(envelope: EventEnvelope): Promise<void> {
 
   // Choose the first channel with a PAYMENT_REMINDER template + a usable address.
   const templates = await templatesForKey(orgId, "PAYMENT_REMINDER");
-  let chosen: { channel: (typeof templates)[number]["channel"]; language: string; toAddress: string; body: string } | null = null;
+  let chosen: { channel: (typeof templates)[number]["channel"]; language: string; toAddress: string; body: string; waLayout: unknown } | null = null;
   for (const ch of candidateChannels(null, ["WHATSAPP", "EMAIL", "SMS"])) {
     const sel = selectChannelAndLanguage([ch], "en", templates.map((t) => ({ channel: t.channel, language: t.language })));
     if (!sel) continue;
@@ -205,7 +206,7 @@ async function handlePaymentDue(envelope: EventEnvelope): Promise<void> {
     if (!toAddress) continue;
     const template = await resolveTemplate(orgId, "PAYMENT_REMINDER", sel.channel, sel.language);
     if (!template) continue;
-    chosen = { channel: sel.channel, language: sel.language, toAddress, body: template.body };
+    chosen = { channel: sel.channel, language: sel.language, toAddress, body: template.body, waLayout: template.waLayout };
     break;
   }
   if (!chosen) {
@@ -240,6 +241,7 @@ async function handlePaymentDue(envelope: EventEnvelope): Promise<void> {
       templateKey: "PAYMENT_REMINDER",
       toAddress: chosen!.toAddress,
       body: chosen!.body,
+      waLayout: chosen!.waLayout,
       context,
       scheduledFor: null,
     }),

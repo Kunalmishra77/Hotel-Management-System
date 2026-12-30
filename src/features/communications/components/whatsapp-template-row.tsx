@@ -2,7 +2,8 @@
 /**
  * One WhatsApp template on Communications → Templates (12 FR-32): the text to
  * submit on Meta (numbered variables), the variable list for Meta's samples,
- * and the approved Meta template name that links it. Managers edit; others see.
+ * the header / footer / buttons to create on Meta (FR-38), and the approved Meta
+ * template name that links it. Managers edit; others see.
  */
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -11,7 +12,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toMetaTemplateText } from "../domain/wa-template";
+import { metaLayoutVersion } from "../domain/wa-layout";
+import { readWaLayout } from "../schema";
 import { linkWhatsAppTemplate } from "../whatsapp-actions";
+import { WhatsAppLayoutEditor } from "./whatsapp-layout-editor";
 
 export type WhatsAppTemplateRowProps = {
   id: string;
@@ -19,6 +23,7 @@ export type WhatsAppTemplateRowProps = {
   language: string;
   body: string;
   providerTemplateId: string | null;
+  waLayout?: unknown;
   isActive: boolean;
   canManage: boolean;
 };
@@ -31,6 +36,8 @@ export function WhatsAppTemplateRow(t: WhatsAppTemplateRowProps) {
   const [pending, start] = useTransition();
   const meta = toMetaTemplateText(t.body);
   const linked = !!t.providerTemplateId;
+  const layout = readWaLayout(t.waLayout);
+  const parts = metaLayoutVersion(layout);
 
   const save = (value: string | null) =>
     start(async () => {
@@ -83,6 +90,22 @@ export function WhatsAppTemplateRow(t: WhatsAppTemplateRowProps) {
           ) : (
             <p className="text-muted-foreground">This template has no variables.</p>
           )}
+
+          {parts.length ? (
+            <div className="space-y-1">
+              <p className="font-medium">Also add on Meta</p>
+              <ul className="space-y-1">
+                {parts.map((p) => (
+                  <li key={p.part} className="rounded border px-2 py-1">
+                    <span className="font-medium">{p.part}:</span> <span className="break-all">{p.value}</span>
+                    {p.sample ? <span className="block text-xs text-muted-foreground">Sample: {p.sample}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {t.canManage ? <WhatsAppLayoutEditor templateId={t.id} layout={layout} linked={linked} /> : null}
 
           {t.canManage ? (
             <div className="space-y-2">

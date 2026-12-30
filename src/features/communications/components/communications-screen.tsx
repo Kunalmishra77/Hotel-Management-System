@@ -16,7 +16,7 @@ import type { CampaignReport } from "../campaign-queries";
 import { MessageLog, type LogRow } from "./message-log";
 import { WhatsAppTemplateRow } from "./whatsapp-template-row";
 
-type Template = { id: string; key: string; channel: string; language: string; body: string; providerTemplateId: string | null; isActive: boolean };
+type Template = { id: string; key: string; channel: string; language: string; body: string; providerTemplateId: string | null; waLayout?: unknown; isActive: boolean };
 type Automation = { id: string; category: string; triggerEvent: string | null; scheduleOffsetMinutes: number | null; templateKey: string; channel: string; isActive: boolean };
 
 export type CommsTab = "templates" | "automations" | "campaigns" | "log";
@@ -66,7 +66,7 @@ export function CommunicationsScreen(props: {
       {tab === "templates" && (
         <ul className="space-y-2" data-testid="template-list">
           {props.templates.map((t) => t.channel === "WHATSAPP" ? (
-            <WhatsAppTemplateRow key={t.id} id={t.id} templateKey={t.key} language={t.language} body={t.body} providerTemplateId={t.providerTemplateId} isActive={t.isActive} canManage={props.canManage} />
+            <WhatsAppTemplateRow key={t.id} id={t.id} templateKey={t.key} language={t.language} body={t.body} providerTemplateId={t.providerTemplateId} waLayout={t.waLayout} isActive={t.isActive} canManage={props.canManage} />
           ) : (
             <li key={t.id} className="flex items-center justify-between gap-3 rounded-md border p-3">
               <div className="min-w-0">

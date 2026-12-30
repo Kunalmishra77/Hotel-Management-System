@@ -2,6 +2,10 @@
  * WhatsApp auto-reply decision (12 FR-29/30). Pure: settings + the incoming text +
  * the clock → what to do. STOP / START are honoured even with auto-reply off.
  */
+
+/** Typed or tapped: "Stop promotions" is Meta's standard marketing opt-out quick reply (FR-39). */
+export const STOP_WORDS = new Set(["STOP", "UNSUBSCRIBE", "STOP PROMOTIONS"]);
+
 export type WhatsAppSettingsValue = {
   enabled: boolean;
   /** "HH:mm", property-local. Close earlier than open = hours cross midnight. */
@@ -52,8 +56,8 @@ export function decideAutoReply(input: {
   lastAutoReplyAt: Date | null;
   lastStaffReplyAt: Date | null;
 }): AutoReplyDecision {
-  const word = input.text.trim().toUpperCase();
-  if (word === "STOP" || word === "UNSUBSCRIBE") return { kind: "stop" };
+  const word = input.text.trim().toUpperCase().replace(/\s+/g, " ");
+  if (STOP_WORDS.has(word)) return { kind: "stop" };
   if (word === "START") return { kind: "start" };
   const s = input.settings;
   if (!s.enabled) return { kind: "none" };

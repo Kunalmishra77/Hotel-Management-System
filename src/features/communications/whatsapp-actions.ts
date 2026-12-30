@@ -19,7 +19,9 @@ import { commsDb, withCommsContext } from "./internal";
 import { sessionOpen } from "./domain/auto-reply";
 import { ingestInboundWhatsApp, queueWhatsAppText } from "./whatsapp-inbox";
 import { conversationScope } from "./whatsapp-queries";
-import { linkWhatsAppTemplateSchema, markWhatsAppReadSchema, replyWhatsAppSchema, saveWhatsAppSettingsSchema, simulateInboundWhatsAppSchema } from "./schema";
+import { Prisma } from "@prisma/client";
+import { isEmptyLayout, layoutProblem } from "./domain/wa-layout";
+import { linkWhatsAppTemplateSchema, saveWhatsAppLayoutSchema, markWhatsAppReadSchema, replyWhatsAppSchema, saveWhatsAppSettingsSchema, simulateInboundWhatsAppSchema } from "./schema";
 
 export async function replyWhatsApp(input: unknown): Promise<Result<{ messageId: string }>> {
   return toResult(async () => {
@@ -111,6 +113,35 @@ export async function linkWhatsAppTemplate(input: unknown): Promise<Result<{ id:
         await emitEvent(tx, { type: "WhatsAppTemplateLinked", aggregateId: row.id, payload: { key: row.key, linked: !!ref } });
         await writeAudit(tx, { action: "communication:template-manage", entityType: "MessageTemplate", entityId: row.id, before: { providerTemplateId: before.providerTemplateId }, after: { providerTemplateId: ref } });
         return { id: row.id, providerTemplateId: row.providerTemplateId };
+      }),
+    );
+  });
+}
+
+/**
+ * 12 FR-38 — save a WhatsApp template's header / footer / buttons (null or empty
+ * = body only). Meta's limits are checked here so a bad layout never reaches Meta.
+ */
+export async function saveWhatsAppLayout(input: unknown): Promise<Result<{ id: string; hasLayout: boolean }>> {
+  return toResult(async () => {
+    const data = saveWhatsAppLayoutSchema.parse(input);
+    const user = await requireUser();
+    authorize(user, "communication:template-manage", null);
+    const layout = data.layout && !isEmptyLayout(data.layout) ? data.layout : null;
+    const problem = layout ? layoutProblem(layout) : null;
+    if (problem) throw new DomainError(ErrorCode.VALIDATION_FAILED, problem, { publicMessage: problem });
+    return withCommsContext(user, () =>
+      commsDb().$transaction(async (tx) => {
+        const before = await tx.messageTemplate.findFirst({ where: { id: data.templateId, orgId: user.orgId, channel: "WHATSAPP" } });
+        if (!before) throw new NotFoundError("WhatsApp template not found");
+        const row = await tx.messageTemplate.update({
+          where: { id: before.id },
+          data: { waLayout: layout ?? Prisma.DbNull },
+          select: { id: true, key: true },
+        });
+        await emitEvent(tx, { type: "WhatsAppTemplateLayoutChanged", aggregateId: row.id, payload: { key: row.key, hasLayout: !!layout } });
+        await writeAudit(tx, { action: "communication:template-manage", entityType: "MessageTemplate", entityId: row.id, before: { waLayout: before.waLayout }, after: { waLayout: layout } });
+        return { id: row.id, hasLayout: !!layout };
       }),
     );
   });

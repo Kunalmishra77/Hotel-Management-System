@@ -1745,6 +1745,8 @@ model MessageTemplate {
   language           String  @default("en")
   body               String
   providerTemplateId String? // approved template id (WhatsApp HSM / DLT)
+  /// WhatsApp header / footer / buttons (12 FR-38); null = body only. Shape: features/communications/domain/wa-layout.ts
+  waLayout           Json?
   isActive           Boolean @default(true)
 
   @@unique([orgId, key, channel, language])

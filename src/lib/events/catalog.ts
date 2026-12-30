@@ -97,6 +97,7 @@ export const DOMAIN_EVENT_TYPES = [
   "WhatsAppReplyQueued",
   "WhatsAppSettingsChanged",
   "WhatsAppTemplateLinked",
+  "WhatsAppTemplateLayoutChanged",
   "FeedbackReceived",
 
   // 13 channels

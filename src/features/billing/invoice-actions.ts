@@ -103,8 +103,9 @@ export async function shareInvoice(input: {
         channel,
         language: "en",
         context,
-        // The email carries the bill itself as a PDF (06 FR-8c).
-        ...(channel === "EMAIL" ? { attachInvoiceId: input.invoiceId } : {}),
+        // The email carries the bill itself as a PDF (06 FR-8c); WhatsApp sends it
+        // when the approved template has a bill-PDF header (12 FR-39).
+        attachInvoiceId: input.invoiceId,
       });
       if (res.ok) sent.push(channel);
       else skipped.push(channel);

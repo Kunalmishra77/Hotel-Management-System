@@ -1,5 +1,6 @@
 /** Zod boundary schemas for 12-communications (api-conventions.md). */
 import { z } from "zod";
+import type { WaLayout } from "./domain/wa-layout";
 
 const channel = z.enum(["WHATSAPP", "EMAIL", "SMS"]);
 const category = z.enum(["BEFORE_ARRIVAL", "DURING_STAY", "AFTER_CHECKOUT", "MARKETING"]);
@@ -83,7 +84,7 @@ export const sendManualSchema = z.object({
   channel,
   language: z.string().min(2).max(10).default("en"),
   context: renderContext,
-  /** EMAIL only: attach this invoice's PDF (06 FR-8c). */
+  /** EMAIL: attach this invoice PDF (06 FR-8c); WHATSAPP: the bill-PDF header (12 FR-39). */
   attachInvoiceId: z.string().min(1).optional(),
 });
 export type SendManualInput = z.infer<typeof sendManualSchema>;
@@ -137,4 +138,36 @@ export const simulateInboundWhatsAppSchema = z.object({
 export const linkWhatsAppTemplateSchema = z.object({
   templateId: z.string().min(1),
   providerTemplateId: z.string().trim().max(520).nullable(),
+});
+
+/** 12 FR-38 — WhatsApp header / footer / buttons. Meta's limits are checked by `layoutProblem`. */
+const waText = z.string().trim().max(2000);
+export const waHeaderSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("TEXT"), text: waText }),
+  z.object({ kind: z.literal("IMAGE"), url: waText }),
+  z.object({ kind: z.literal("VIDEO"), url: waText }),
+  z.object({ kind: z.literal("DOCUMENT"), url: waText, filename: z.string().trim().max(120).nullish() }),
+  z.object({ kind: z.literal("BILL_PDF") }),
+]);
+export const waButtonSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("QUICK_REPLY"), text: waText }),
+  z.object({ kind: z.literal("URL"), text: waText, url: waText }),
+  z.object({ kind: z.literal("PHONE"), text: waText, phone: z.string().trim().max(30) }),
+]);
+export const waLayoutSchema = z.object({
+  header: waHeaderSchema.nullish(),
+  footer: z.string().trim().max(200).nullish(),
+  buttons: z.array(waButtonSchema).max(20).optional(),
+}) satisfies z.ZodType<WaLayout>;
+
+/** A stored `waLayout` (untrusted JSON) → layout, or null when absent/malformed. */
+export function readWaLayout(json: unknown): WaLayout | null {
+  if (json === null || json === undefined) return null;
+  const r = waLayoutSchema.safeParse(json);
+  return r.success ? r.data : null;
+}
+
+export const saveWhatsAppLayoutSchema = z.object({
+  templateId: z.string().min(1),
+  layout: waLayoutSchema.nullable(),
 });

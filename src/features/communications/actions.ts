@@ -173,6 +173,7 @@ export async function launchCampaign(input: unknown): Promise<Result<{ campaignI
             templateKey: data.templateKey,
             toAddress,
             body: template.body,
+            waLayout: template.waLayout,
             context,
             scheduledFor: allowedAt.getTime() > Date.now() ? allowedAt : null,
           }),
@@ -232,9 +233,11 @@ export async function sendManual(input: unknown): Promise<Result<{ messageLogId:
           templateKey: data.templateKey,
           toAddress,
           body: template.body,
+          waLayout: template.waLayout,
           context,
           scheduledFor: null,
-          attachInvoiceId: data.channel === "EMAIL" ? (data.attachInvoiceId ?? null) : null,
+          // EMAIL attaches the bill; WhatsApp sends it as the bill-PDF header (12 FR-39).
+          attachInvoiceId: data.channel === "SMS" ? null : (data.attachInvoiceId ?? null),
         });
         return { messageLogId: id, deadLettered };
       }),

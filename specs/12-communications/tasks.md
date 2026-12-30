@@ -49,6 +49,8 @@ Test-first for render/consent/schedule logic. Sending always off the write path.
 - [x] T-34 `lib/messaging/ses.ts` (pooled SES SMTP, List-Unsubscribe headers, SES id) + `sns.ts` (signature verify); dispatch routes MARKETING email to SES and passes subject/unsubscribe URL.
 - [x] T-35 Actions: launch email campaign (audience, subject, daily plan, dedupe by address), send test, unsubscribe by token; SES webhook branch (delivery/bounce/complaint); campaign report query.
 - [x] T-36 UI: campaign builder (name, subject, audience, test send, plan), campaign report list, public `/unsubscribe/[token]` page + one-click API.
+- [x] T-37 WhatsApp layout (FR-38): `waLayout` column + migration; pure `wa-layout` domain (zod shape, Meta limits, Meta version, send values); save action + event + audit; layout editor in the template row.
+- [x] T-38 WhatsApp header/button sending (FR-39): capture header/button values at enqueue; worker builds Meta components; bill PDF uploaded via Meta media API; bill share sends the invoice id on WhatsApp; "Stop promotions" tap = STOP.
 
 ## E2E
 - [x] T-24 Journey: booking → confirmation queued (sandbox) → delivery webhook → status DELIVERED; opt-out suppresses marketing. (AC-1/2/5/9)

@@ -12,6 +12,8 @@ import { writeAudit } from "@/lib/audit";
 import type { AutomationCategory, Channel, Prisma } from "@prisma/client";
 import { renderTemplate, type RenderContext } from "./domain/render";
 import { templateParams } from "./domain/wa-template";
+import { waSendValues, type WaSendValues } from "./domain/wa-layout";
+import { readWaLayout } from "./schema";
 import type { GuestContact, PropertyMerge } from "./internal";
 
 /** A Prisma tx client that can write a MessageLog + audit + event. */
@@ -64,6 +66,8 @@ export type EnqueueArgs = {
   whatsAppMessageId?: string | null;
   /** WhatsApp template parameters in Meta's {{1}}..{{n}} order (12 FR-32). */
   templateParams?: string[];
+  /** WhatsApp header-text + dynamic-URL values (12 FR-39), captured at enqueue. */
+  waValues?: WaSendValues;
   /** Mass email (12 FR-34/36/37): the campaign, its subject, the guest's unsubscribe link. */
   campaignId?: string | null;
   subject?: string | null;
@@ -101,6 +105,8 @@ export async function enqueueRendered(tx: Tx, args: EnqueueArgs): Promise<string
       ...(args.attachInvoiceId ? { attachInvoiceId: args.attachInvoiceId } : {}),
       ...(args.whatsAppMessageId ? { session: true, whatsAppMessageId: args.whatsAppMessageId } : {}),
       ...(args.templateParams ? { templateParams: args.templateParams } : {}),
+      ...(args.waValues?.headerText !== undefined ? { waHeaderText: args.waValues.headerText } : {}),
+      ...(args.waValues?.buttonParams ? { waButtonParams: args.waValues.buttonParams } : {}),
       ...(args.subject ? { subject: args.subject } : {}),
       ...(args.unsubscribeUrl ? { unsubscribeUrl: args.unsubscribeUrl } : {}),
     },
@@ -125,7 +131,7 @@ export async function enqueueRendered(tx: Tx, args: EnqueueArgs): Promise<string
  */
 export async function deadLetterRender(
   tx: Tx,
-  args: Omit<EnqueueArgs, "body" | "scheduledFor" | "attachInvoiceId" | "whatsAppMessageId" | "templateParams" | "subject" | "unsubscribeUrl"> & { error: string },
+  args: Omit<EnqueueArgs, "body" | "scheduledFor" | "attachInvoiceId" | "whatsAppMessageId" | "templateParams" | "waValues" | "subject" | "unsubscribeUrl"> & { error: string },
 ): Promise<string> {
   const log = await tx.messageLog.create({
     data: {
@@ -158,14 +164,18 @@ export async function deadLetterRender(
  */
 export async function renderAndEnqueue(
   tx: Tx,
-  args: Omit<EnqueueArgs, "body"> & { body: string; context: RenderContext },
+  /** `waLayout`: the WhatsApp template's stored header/footer/buttons (12 FR-38), if any. */
+  args: Omit<EnqueueArgs, "body" | "waValues"> & { body: string; context: RenderContext; waLayout?: unknown },
 ): Promise<{ id: string; deadLettered: boolean }> {
   try {
     const rendered = renderTemplate(args.body, args.context);
     // WhatsApp: capture the variable values in Meta's {{1}}..{{n}} order now —
     // the worker only has the rendered text, and an approved template needs them.
-    const params = args.channel === "WHATSAPP" ? templateParams(args.body, args.context) : undefined;
-    const id = await enqueueRendered(tx, { ...args, body: rendered, templateParams: params });
+    const wa = args.channel === "WHATSAPP";
+    const params = wa ? templateParams(args.body, args.context) : undefined;
+    const waValues = wa ? waSendValues(readWaLayout(args.waLayout), args.context) : undefined;
+    const { waLayout: _layout, ...rest } = args;
+    const id = await enqueueRendered(tx, { ...rest, body: rendered, templateParams: params, waValues });
     return { id, deadLettered: false };
   } catch (e) {
     // Re-throw non-render errors; only RENDER_MISSING_VAR dead-letters here.

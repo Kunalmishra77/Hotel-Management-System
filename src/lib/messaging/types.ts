@@ -27,6 +27,9 @@ export type OutboundMessage = {
    */
   templateParams?: string[];
   templateLanguage?: string | null;
+  /** WhatsApp template header + dynamic URL button values (12 FR-39). Ignored by other channels. */
+  templateHeader?: TemplateHeader | null;
+  templateButtons?: { index: number; text: string }[];
   /** For correlation/logging metadata only — never sent as content. */
   templateKey?: string | null;
   /**
@@ -44,6 +47,13 @@ export type OutboundMessage = {
 };
 
 export type OutboundAttachment = { filename: string; content: Buffer; contentType: string };
+
+/** A WhatsApp template header at send time: text, a public media link, or a file to upload (the bill PDF). */
+export type TemplateHeader =
+  | { type: "text"; text: string }
+  | { type: "image" | "video"; link: string }
+  | { type: "document"; link: string; filename?: string | null }
+  | { type: "document"; file: OutboundAttachment };
 
 /** The outcome of a send attempt. Never throws to the caller — always a result. */
 export type SendResult =

@@ -16,9 +16,11 @@ import { runWithSystemContext } from "@/lib/context";
 import { writeAudit } from "@/lib/audit";
 import { alertAdmin } from "@/lib/alerts";
 import { logger } from "@/lib/logger";
-import { pickMessagingAccount, resolveMessagingProvider, type OutboundMessage } from "@/lib/messaging";
+import { pickMessagingAccount, resolveMessagingProvider, type OutboundMessage, type TemplateHeader } from "@/lib/messaging";
 import type { MessagingAccountConfig } from "@/lib/messaging";
 import { dueScheduledSends } from "./domain/schedule";
+import { headerPlan, readButtonParams } from "./domain/wa-layout";
+import { readWaLayout } from "./schema";
 import { buildRenderContext, renderAndEnqueue } from "./outbox";
 import { loadGuest, loadProperty, resolveToAddress, templatesForKey } from "./internal";
 
@@ -26,6 +28,10 @@ import { loadGuest, loadProperty, resolveToAddress, templatesForKey } from "./in
 export const MAX_SEND_ATTEMPTS = 5;
 
 const LIVE_TEMPLATE_CHANNELS = new Set(["WHATSAPP", "SMS"]);
+
+/** Staff-readable reason when a bill-PDF template has no bill to carry (12 FR-39). */
+export const BILL_PDF_MISSING =
+  "This WhatsApp template sends the guest's bill PDF, but no bill came with it. Share it from the bill (Share → WhatsApp) or use a template without the bill header.";
 
 /**
  * The bill PDF for an email (06 FR-8c), rendered fresh in memory by billing so
@@ -98,11 +104,13 @@ export async function dispatchQueuedMessages(
     // FR-9: live WhatsApp/SMS requires an approved providerTemplateId.
     let providerTemplateId: string | null = null;
     let templateLanguage: string | null = null;
+    let waLayoutRaw: unknown = null;
     if (row.templateKey && !session) {
       const templates = await templatesForKey(orgId, row.templateKey);
       const linked = templates.find((t) => t.channel === row.channel && t.providerTemplateId);
       providerTemplateId = linked?.providerTemplateId ?? null;
       templateLanguage = linked?.language ?? null;
+      waLayoutRaw = linked?.waLayout ?? null;
     }
     // 12 FR-32: the variable values captured at enqueue, in Meta's {{1}}..{{n}} order.
     const templateParams = Array.isArray(payload.templateParams) ? payload.templateParams.map((p) => String(p)) : undefined;
@@ -120,10 +128,34 @@ export async function dispatchQueuedMessages(
     const attachInvoiceId = (event.payload as Record<string, unknown>)?.attachInvoiceId;
     const attachments =
       row.channel === "EMAIL" && typeof attachInvoiceId === "string" ? await invoiceAttachment(attachInvoiceId) : undefined;
+
+    // 12 FR-39: WhatsApp header + dynamic URL buttons (live only — sandbox sends the body).
+    let templateHeader: TemplateHeader | null = null;
+    const templateButtons = row.channel === "WHATSAPP" && !session ? readButtonParams(payload.waButtonParams) : undefined;
+    if (provider.isLive && row.channel === "WHATSAPP" && !session) {
+      const plan = headerPlan(readWaLayout(waLayoutRaw), typeof payload.waHeaderText === "string" ? payload.waHeaderText : undefined);
+      if (plan.type === "bill") {
+        const pdf = typeof attachInvoiceId === "string" ? (await invoiceAttachment(attachInvoiceId))?.[0] : undefined;
+        if (!pdf) {
+          // Retrying cannot conjure a bill — fail now, with the reason staff can act on.
+          await runWithSystemContext(orgId, () =>
+            db.$transaction(async (tx) => {
+              await tx.messageLog.update({ where: { id: row.id }, data: { status: "FAILED", error: BILL_PDF_MISSING, deadLetteredAt: now } });
+              await writeAudit(tx, { action: "communication:send", entityType: "MessageLog", entityId: row.id, propertyId: row.propertyId, orgId, after: { status: "FAILED", error: "BILL_PDF_MISSING" } });
+            }),
+          );
+          result.blocked += 1;
+          continue;
+        }
+        templateHeader = { type: "document", file: pdf };
+      } else if (plan.type !== "none") {
+        templateHeader = plan;
+      }
+    }
     // 12 FR-34/36: a campaign's own subject + the guest's one-click unsubscribe link.
     const subject = typeof payload.subject === "string" ? payload.subject : null;
     const unsubscribeUrl = typeof payload.unsubscribeUrl === "string" ? payload.unsubscribeUrl : null;
-    const message: OutboundMessage = { channel: row.channel, toAddress: row.toAddress, body, providerTemplateId, templateLanguage, templateParams, templateKey: row.templateKey, attachments, subject, unsubscribeUrl };
+    const message: OutboundMessage = { channel: row.channel, toAddress: row.toAddress, body, providerTemplateId, templateLanguage, templateParams, templateHeader, templateButtons, templateKey: row.templateKey, attachments, subject, unsubscribeUrl };
     const send = session ? await provider.sendSession(message) : await provider.sendTemplate(message);
 
     if (send.ok) {
@@ -233,6 +265,7 @@ export async function scheduleTick(db: PrismaClient, options: { now?: Date } = {
             templateKey: automation.templateKey,
             toAddress,
             body: template.body,
+            waLayout: template.waLayout,
             context,
             scheduledFor: null,
           }),

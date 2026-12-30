@@ -21,6 +21,12 @@ import { logger } from "@/lib/logger";
 import { metaTemplateError, parseProviderTemplate } from "./meta-template";
 import type { MessagingAccountConfig, MessagingProvider, OutboundMessage, SendResult } from "./types";
 
+/** A header ready for the Cloud API — media by public link or by uploaded media id. */
+export type MetaHeaderParam =
+  | { type: "text"; text: string }
+  | { type: "image" | "video"; link: string }
+  | { type: "document"; link?: string; id?: string; filename?: string | null };
+
 const GRAPH = "https://graph.facebook.com/v21.0";
 
 /** WhatsApp wants digits with the country code: "+91 98765-43210" / "9876543210" → "919876543210". */
@@ -41,19 +47,75 @@ export function metaCloudConfigured(env: NodeJS.ProcessEnv = process.env): boole
   return !!(env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID && env.WHATSAPP_APP_SECRET);
 }
 
-/** Meta Cloud API body for an approved template with body parameters (12 FR-32). */
-export function metaTemplatePayload(to: string, name: string, language: string, params: string[]): Record<string, unknown> {
+/** The `components` of a template send: header (12 FR-39), body (FR-32), dynamic URL buttons (FR-39). */
+export function metaTemplateComponents(
+  params: string[],
+  header?: MetaHeaderParam | null,
+  buttons?: { index: number; text: string }[],
+): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  if (header) {
+    const p =
+      header.type === "text"
+        ? { type: "text", text: header.text }
+        : header.type === "document"
+          ? { type: "document", document: { ...(header.id ? { id: header.id } : { link: header.link }), ...(header.filename ? { filename: header.filename } : {}) } }
+          : { type: header.type, [header.type]: { link: header.link } };
+    out.push({ type: "header", parameters: [p] });
+  }
+  if (params.length) out.push({ type: "body", parameters: params.map((text) => ({ type: "text", text })) });
+  for (const b of buttons ?? []) {
+    out.push({ type: "button", sub_type: "url", index: String(b.index), parameters: [{ type: "text", text: b.text }] });
+  }
+  return out;
+}
+
+/** Meta Cloud API body for an approved template (12 FR-32/39). */
+export function metaTemplatePayload(
+  to: string,
+  name: string,
+  language: string,
+  params: string[],
+  header?: MetaHeaderParam | null,
+  buttons?: { index: number; text: string }[],
+): Record<string, unknown> {
+  const components = metaTemplateComponents(params, header, buttons);
   return {
     messaging_product: "whatsapp",
     recipient_type: "individual",
     to: waNumber(to),
     type: "template",
-    template: {
-      name,
-      language: { code: language },
-      ...(params.length ? { components: [{ type: "body", parameters: params.map((text) => ({ type: "text", text })) }] } : {}),
-    },
+    template: { name, language: { code: language }, ...(components.length ? { components } : {}) },
   };
+}
+
+/**
+ * Upload a file (the bill PDF) to Meta's media store → media id for a document
+ * header (12 FR-39). Media ids live 30 days on Meta; we upload per send.
+ */
+async function uploadMedia(file: { filename: string; content: Buffer; contentType: string }): Promise<{ id: string } | { error: string }> {
+  const token = process.env.WHATSAPP_ACCESS_TOKEN;
+  const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  if (!token || !phoneId) return { error: "WhatsApp not configured — set WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID." };
+  try {
+    const form = new FormData();
+    form.append("messaging_product", "whatsapp");
+    form.append("type", file.contentType);
+    form.append("file", new Blob([new Uint8Array(file.content)], { type: file.contentType }), file.filename);
+    const res = await fetch(`${GRAPH}/${encodeURIComponent(phoneId)}/media`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+      signal: AbortSignal.timeout(30_000),
+    });
+    const json = (await res.json().catch(() => ({}))) as { id?: string; error?: { code?: number } };
+    if (res.ok && json.id) return { id: json.id };
+    logger.error("whatsapp.media_upload_failed", { http: res.status, code: json.error?.code ?? null });
+    return { error: `Could not upload the bill PDF to WhatsApp (${json.error?.code ?? res.status}).` };
+  } catch (e) {
+    logger.error("whatsapp.media_upload_failed", { reason: e instanceof Error ? e.name : "unknown" });
+    return { error: "Could not upload the bill PDF to WhatsApp (network)." };
+  }
 }
 
 /** POST one message to the Cloud API. Logs Meta's error code only — never the address or text. */
@@ -94,7 +156,16 @@ export function metaCloudWhatsAppProvider(_config: MessagingAccountConfig): Mess
       if (!message.providerTemplateId) return { ok: false, error: "TEMPLATE_NOT_APPROVED" };
       const { name, language } = parseProviderTemplate(message.providerTemplateId, message.templateLanguage ?? "en");
       if (!name) return { ok: false, error: "WhatsApp template name is empty." };
-      return postMessage(metaTemplatePayload(message.toAddress, name, language, message.templateParams ?? []), "template");
+      let header: MetaHeaderParam | null = null;
+      const h = message.templateHeader;
+      if (h && "file" in h) {
+        const up = await uploadMedia(h.file);
+        if ("error" in up) return { ok: false, error: up.error };
+        header = { type: "document", id: up.id, filename: h.file.filename };
+      } else if (h) {
+        header = h;
+      }
+      return postMessage(metaTemplatePayload(message.toAddress, name, language, message.templateParams ?? [], header, message.templateButtons), "template");
     },
     verifyWebhook: ({ rawBody, signature }) => verifyMetaSignature(rawBody, signature, process.env.WHATSAPP_APP_SECRET ?? ""),
     async deliveryStatus() {
