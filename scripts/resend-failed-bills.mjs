@@ -19,6 +19,12 @@ const APPLY = process.env.CONFIRM === "YES";
 const DAYS = Number(process.env.DAYS ?? 60);
 const KEYS = ["INVOICE_SHARE", "CHECKOUT_THANKYOU"];
 const DAY = 86_400_000;
+// Default: only re-send emails that carry a bill PDF. A weeks-late text-only
+// "thank you" helps nobody; INCLUDE_TEXT_ONLY=YES sends those too.
+const TEXT_ONLY = process.env.INCLUDE_TEXT_ONLY === "YES";
+// TEST_TO=<hotel mailbox>: send ONLY the first planned bill, to that address, to
+// check the PDF arrives before mailing guests. The guest's failed row is untouched.
+const TEST_TO = process.env.TEST_TO || null;
 
 const mask = (a) => {
   const [u, d] = String(a).split("@");
@@ -70,7 +76,7 @@ async function main() {
 
   const seen = new Set();
   const plan = [];
-  let skippedLater = 0, skippedDup = 0, skippedNoBody = 0;
+  let skippedLater = 0, skippedDup = 0, skippedNoBody = 0, skippedNoBill = 0;
   for (const row of failed) {
     const later = await db.messageLog.findFirst({
       where: {
@@ -91,6 +97,13 @@ async function main() {
     const bill = row.templateKey === "INVOICE_SHARE"
       ? (row.propertyId ? await liveBillByNumber(row.propertyId, body) : null)
       : await liveBillForCheckout(row.guestId, row.createdAt);
+    if (!bill && !TEXT_ONLY) { skippedNoBill++; continue; }
+    // One bill goes to one address once, whichever template failed.
+    if (bill) {
+      const billKey = `${row.toAddress}|bill:${bill.id}`;
+      if (seen.has(billKey)) { skippedDup++; continue; }
+      seen.add(billKey);
+    }
     plan.push({ row, orgId: ev.orgId, body, bill });
   }
 
@@ -101,17 +114,19 @@ async function main() {
     );
   }
   console.log(`To re-send: ${plan.length} (with PDF: ${plan.filter((p) => p.bill).length}). ` +
-    `Skipped: ${skippedLater} already received later, ${skippedDup} duplicates, ${skippedNoBody} no stored body.`);
+    `Skipped: ${skippedLater} already received later, ${skippedDup} duplicates, ${skippedNoBody} no stored body, ${skippedNoBill} no bill found (text-only, not sent).`);
 
   if (!APPLY) { console.log("Dry run only. Re-run with CONFIRM=YES to queue."); return; }
 
+  if (TEST_TO) plan.splice(1);
   let queued = 0;
   for (const p of plan) {
+    const toAddress = TEST_TO ?? p.row.toAddress;
     await db.$transaction(async (tx) => {
       const log = await tx.messageLog.create({
         data: {
           propertyId: p.row.propertyId, guestId: p.row.guestId, channel: "EMAIL", category: p.row.category,
-          templateKey: p.row.templateKey, toAddress: p.row.toAddress, status: "QUEUED",
+          templateKey: p.row.templateKey, toAddress, status: "QUEUED",
         },
         select: { id: true },
       });
@@ -120,7 +135,7 @@ async function main() {
           orgId: p.orgId, propertyId: p.row.propertyId, type: "MessageQueued", aggregateId: log.id,
           payload: {
             messageLogId: log.id, channel: "EMAIL", templateKey: p.row.templateKey, category: p.row.category, body: p.body,
-            resendOf: p.row.id,
+            resendOf: p.row.id, ...(TEST_TO ? { test: true } : {}),
             ...(p.bill ? { attachInvoiceId: p.bill.id } : {}),
           },
         },
@@ -131,7 +146,7 @@ async function main() {
         data: {
           orgId: p.orgId, propertyId: p.row.propertyId, userId: null, action: "communication:send",
           entityType: "MessageLog", entityId: log.id,
-          reason: `Re-send of failed email ${p.row.id} after SMTP mailbox fix (29 Dec 2026)`,
+          reason: `${TEST_TO ? "TEST copy to hotel mailbox of" : "Re-send of"} failed email ${p.row.id} after SMTP mailbox fix (29 Dec 2026)`,
           after: { channel: "EMAIL", templateKey: p.row.templateKey, status: "QUEUED", attachBill: !!p.bill },
         },
       });
