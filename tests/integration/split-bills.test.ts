@@ -27,7 +27,8 @@ import { checkIn } from "@/features/reservations/lifecycle-actions";
 import { extendStay } from "@/features/reservations/move-actions";
 import { postFolioCharge, applyDiscount } from "@/features/billing/charge-actions";
 import { reviseInvoice } from "@/features/billing/invoice-revise-actions";
-import { autoIssueInvoiceOnCheckout, generateInvoice, shareInvoice } from "@/features/billing/invoice-actions";
+import { generateInvoice, shareInvoice } from "@/features/billing/invoice-actions";
+import { autoIssueInvoiceOnCheckout } from "@/features/billing/invoice-checkout";
 import { getFolio } from "@/features/billing/queries";
 
 const prisma = createPrismaClient();

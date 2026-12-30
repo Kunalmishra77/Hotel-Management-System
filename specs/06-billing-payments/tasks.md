@@ -68,3 +68,6 @@ The money core — highest test rigor. Test-first for ALL domain fns. Each ends 
 - [x] T-PB-1 (FR-8b, client 29 Dec 2026) Payments table on the bill: `domain/bill-payments.ts billPaymentRows`, `billParts` returns per-payment `allocations`, `invoice-pdf.tsx` table + received/balance rows, `paymentStamp` in the PDF key. Tests: unit `bill-payments.test.ts`.
 - [x] T-PB-2 (FR-8c) Bill PDF attached to the guest email: `OutboundMessage.attachments`, SMTP passes them, `attachInvoiceId` on the MessageQueued payload via `sendManual`, `invoicePdfForEmail` (in-memory render) in dispatch.
 - [x] T-RV-8 (FR-RV-6) Correct bill takes optional number + date: `domain/bill-date.ts resolveBillDate` (unit `bill-date.test.ts`), `reviseInvoice` claims the typed number, invoice-panel fields.
+
+## Addendum 2026-12-30 — advance bill auto-revise at check-out (FR-RV-7)
+- [x] T-RV-8 Pure `domain/advance-bill.ts` (`billsToRevise`, reason) + unit tests; revision core split out of the Correct bill action (`invoice-revise-core.ts`, permission per caller); `invoice-checkout.ts` (server-only) revises outgrown bills, then issues missing ones.

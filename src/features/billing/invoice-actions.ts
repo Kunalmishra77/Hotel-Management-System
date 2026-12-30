@@ -12,14 +12,14 @@
  * renumber.
  */
 import { requireUser } from "@/lib/auth";
-import { authorize, hasPermission } from "@/lib/permissions";
+import { authorize } from "@/lib/permissions";
 import { writeAudit } from "@/lib/audit";
 import { emitEvent } from "@/lib/events";
 import { DomainError, ErrorCode, NotFoundError } from "@/lib/errors";
 import { toResult, type Result } from "@/lib/result";
 import { db } from "@/lib/db";
 import { financialYearOf } from "./domain/money";
-import { billParts, isGuestBill, billPartLabel, type PartContext } from "./domain/bill-parts";
+import { isGuestBill, billPartLabel } from "./domain/bill-parts";
 import { billLines, claimInvoiceNumber, insertInvoice, nextFreeNumber } from "./invoice-issue";
 import { attachInvoicePdf } from "./invoice-pdf-store";
 import { billingDb, withBillingContext } from "./internal";
@@ -202,58 +202,6 @@ export async function generateInvoice(input: unknown, opts: { renderPdf?: boolea
 
     return { invoiceId: result.invoiceId, number: result.number, totalPaise: Number(totalPaise) };
   });
-}
-
-/**
- * Auto-issue the GST tax invoice for a reservation's folio at check-out.
- *
- * Room-nights are posted at check-out, so this is the correct moment to raise the
- * statutory invoice — previously it was only ever created by the manual folio
- * button, so a checked-out + paid stay left no invoice in the register (the
- * reported "billing not appearing" bug). Best-effort + idempotent: never throws
- * (check-out must not depend on it), skips folios that are empty or already
- * invoiced, and no-ops when the caller lacks `invoice:generate` — the manual
- * button stays available as the fallback.
- */
-export async function autoIssueInvoiceOnCheckout(reservationId: string, opts: { renderPdf?: boolean } = {}): Promise<void> {
-  try {
-    const user = await requireUser();
-    const folio = await billingDb(user).folio.findFirst({
-      where: { reservationId },
-      select: {
-        id: true,
-        lines: { select: { id: true, type: true, description: true, businessDate: true, reversalOfId: true, amountPaise: true, cgstPaise: true, sgstPaise: true, igstPaise: true } },
-        payments: { select: { mode: true, reference: true, amountPaise: true, isRefund: true } },
-        invoices: { where: { supersededById: null }, select: { id: true, type: true, cancelsInvoiceId: true, billPart: true } },
-        reservation: { select: { source: true, extensions: { select: { fromDate: true, toDate: true, source: true } }, guest: { select: { fullName: true, gstNumber: true } }, corporate: { select: { name: true, gstin: true, address: true, state: true } } } },
-      },
-    });
-    if (!folio || folio.lines.length === 0) return;
-    if (!hasPermission(user, "invoice:generate")) return;
-    const credited = new Set(folio.invoices.filter((i) => i.cancelsInvoiceId).map((i) => i.cancelsInvoiceId));
-    const live = folio.invoices.filter((i) => i.type === "TAX_INVOICE" && !credited.has(i.id));
-    if (live.some((i) => i.billPart === null)) return; // an older whole-stay invoice already covers it
-    const ctx: PartContext = { bookingSource: folio.reservation?.source ?? null, extensions: folio.reservation?.extensions ?? [] };
-    // Never a ₹0 or negative bill (a discount alone is not a bill — client, 23 Nov 2026).
-    const parts = billParts(folio.lines, folio.payments, ctx).filter((p) => p.lineIds.length > 0 && p.chargesPaise > 0);
-    const guest = folio.reservation?.guest;
-    // A stay on company credit is billed to the company, naming the guest (23 Nov 2026).
-    const company = folio.reservation?.corporate;
-    const billTo = company
-      ? { customerName: company.name, customerGstin: company.gstin ?? undefined, customerAddress: company.address ?? undefined, customerState: company.state ?? undefined, guestName: guest?.fullName }
-      : { customerName: guest?.fullName ?? "Guest", customerGstin: guest?.gstNumber ?? undefined };
-    // One invoice per bill (an OTA's nights / the direct bill), each best-effort.
-    for (const p of parts) {
-      if (live.some((i) => i.billPart === p.part)) continue;
-      await generateInvoice({
-        folioId: folio.id,
-        ...billTo,
-        billPart: p.part,
-      }, { renderPdf: opts.renderPdf !== false });
-    }
-  } catch {
-    // Non-fatal — the manual "Generate GST invoice" action remains the fallback.
-  }
 }
 
 /** Void an invoice via a CREDIT_NOTE on the same series (FR-21, AC-17). 🔒 */
