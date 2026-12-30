@@ -20,7 +20,7 @@ Source of truth: the client's *PMS Requirement Document* (§1–§19). Decision:
 | 09 | staff-management | 8 | Records, attendance, salary calculation |
 | 10 | housekeeping | 9 | Mobile room-status updates, linen, complaints |
 | 11 | maintenance | 10 | Job records + preventive-maintenance reminders |
-| 12 | communications | 11 | WhatsApp / Email / SMS automations + templates |
+| 12 | communications | 11 | WhatsApp / Email / SMS automations + templates. **Addendum 2026-12-30:** two-way WhatsApp inbox + auto-reply + Meta template sending (FR-26..32); mass email via Amazon SES with daily cap, unsubscribe link, bounce/complaint handling and campaign report (FR-33..37). |
 | 13 | booking-channel-integrations | 12 | OTA / channel manager connectors |
 | 14 | dashboard-analytics | 13 | Live dashboard, occupancy, ARR, RevPAR, trends |
 | 15 | search-export | 14 | Fast multi-field search; Excel/PDF/CSV export |

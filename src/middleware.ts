@@ -40,6 +40,8 @@ const PUBLIC_PREFIXES = [
   "/review", // public guest feedback via QR (#26) — token-gated, no session
   "/track", // public field-staff tracker (09 addendum) — token-gated, no session
   "/api/field-staff", // public field-staff ping endpoint — token-gated + rate-limited
+  "/unsubscribe", // public email unsubscribe (12 FR-36) — signed token, no session
+  "/api/unsubscribe", // RFC 8058 one-click unsubscribe POST — signed token, no session
 ];
 
 function isPublic(pathname: string): boolean {

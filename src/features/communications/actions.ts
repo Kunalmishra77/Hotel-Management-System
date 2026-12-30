@@ -23,6 +23,8 @@ import { isMarketingAllowed } from "./domain/consent";
 import { nextAllowedSendTime } from "./domain/quiet-hours";
 import { buildRenderContext, renderAndEnqueue } from "./outbox";
 import { createFeedback } from "./webhook";
+import { emailSubject } from "@/lib/messaging/subjects";
+import { launchEmailCampaignCore, sendCampaignTestCore } from "./campaign-email";
 import {
   commsDb,
   loadConsentStatus,
@@ -38,6 +40,7 @@ import {
   manageAutomationSchema,
   manageTemplateSchema,
   recordSentimentSchema,
+  sendCampaignTestSchema,
   sendManualSchema,
   setConsentSchema,
 } from "./schema";
@@ -98,7 +101,7 @@ export async function manageAutomation(input: unknown): Promise<Result<{ id: str
 }
 
 /** Approve + fan out a marketing campaign: one MessageLog per eligible recipient (FR-14). */
-export async function launchCampaign(input: unknown): Promise<Result<{ campaignId: string; enqueued: number; skipped: number }>> {
+export async function launchCampaign(input: unknown): Promise<Result<{ campaignId: string; enqueued: number; skipped: number; plan?: string }>> {
   return toResult(async () => {
     const data = launchCampaignSchema.parse(input);
     const user = await requireUser();
@@ -118,6 +121,24 @@ export async function launchCampaign(input: unknown): Promise<Result<{ campaignI
     const template = await resolveWithFallback(user.orgId, data.templateKey, data.channel, data.language);
     if (!template) throw new NotFoundError("No active template for that key/channel.");
     const property = data.propertyId ? await loadProperty(data.propertyId) : null;
+
+    // Email goes the mass-email way: subject, daily cap, unsubscribe link (12 FR-34..36).
+    if (data.channel === "EMAIL") {
+      return launchEmailCampaignCore(user, {
+        name: data.name ?? null,
+        subject: data.subject || emailSubject(data.templateKey),
+        templateKey: data.templateKey,
+        templateBody: template.body,
+        audience: data.segmentId
+          ? { kind: "SEGMENT", segmentId: data.segmentId }
+          : data.audience === "ALL_WITH_EMAIL"
+            ? { kind: "ALL_WITH_EMAIL", stayedAtPropertyId: data.stayedHereOnly ? (data.propertyId ?? null) : null }
+            : { kind: "LIST", guestIds: data.recipientGuestIds },
+        property,
+        couponId: data.couponId ?? null,
+        couponCode,
+      });
+    }
 
     // Resolve the recipient set: an AI segment's cached membership (12 marketing
     // targets a segment), or the explicit list. Consent is still evaluated per
@@ -164,6 +185,23 @@ export async function launchCampaign(input: unknown): Promise<Result<{ campaignI
     });
 
     return { campaignId, enqueued, skipped };
+  });
+}
+
+/** Send one test email of a campaign to any address (12 FR-34). */
+export async function sendCampaignTest(input: unknown): Promise<Result<{ queued: boolean }>> {
+  return toResult(async () => {
+    const data = sendCampaignTestSchema.parse(input);
+    const user = await requireUser();
+    authorize(user, "communication:template-manage", data.propertyId ?? null);
+    const template = await resolveWithFallback(user.orgId, data.templateKey, "EMAIL", data.language);
+    if (!template) throw new NotFoundError("This template has no EMAIL version yet.");
+    const property = data.propertyId ? await loadProperty(data.propertyId) : null;
+    const res = await sendCampaignTestCore(user, { toEmail: data.toEmail, subject: data.subject, templateKey: data.templateKey, templateBody: template.body, property });
+    if (res.deadLettered) {
+      throw new DomainError(ErrorCode.VALIDATION_FAILED, "Template uses a field this hotel has not filled in", { publicMessage: "The template uses a field this hotel has not filled in (e.g. Wi-Fi or map link). Pick a hotel or fix the template." });
+    }
+    return { queued: true };
   });
 }
 

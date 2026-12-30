@@ -1775,6 +1775,13 @@ model Campaign {
   approvedById String?
   scheduledAt  DateTime?
   createdAt    DateTime  @default(now())
+  // 12 FR-34/37 (mass email, 30 Dec 2026): what staff named it, the email
+  // subject, the hotel it was sent for, and the fan-out counts for the report.
+  name           String?
+  subject        String?
+  propertyId     String?
+  recipientCount Int       @default(0)
+  skippedCount   Int       @default(0)
 }
 
 model CommunicationConsent {
@@ -1871,11 +1878,13 @@ model MessageLog {
   scheduledFor     DateTime?
   deadLetteredAt   DateTime?
   triggeredByEvent String?
+  campaignId       String? // 12 FR-37: the campaign that sent it (campaign report)
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt
 
   @@index([guestId])
   @@index([status])
+  @@index([campaignId])
   @@index([propertyId, createdAt]) // property-scoped, paginated message history
 }
 

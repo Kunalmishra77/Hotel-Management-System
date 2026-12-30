@@ -21,6 +21,7 @@
 import { verifyWebhookSignature } from "@/lib/integrations/inbox";
 import type { Channel } from "@prisma/client";
 import { smtpEmailProvider } from "./smtp";
+import { sesEmailProvider } from "./ses";
 import { metaCloudWhatsAppProvider } from "./meta-cloud";
 import type { MessagingAccountConfig, MessagingProvider, OutboundMessage, SendResult } from "./types";
 
@@ -46,6 +47,10 @@ export function liveProvider(
   // in the environment. See ADR 0001-smtp-email.
   if (channel === "EMAIL" && provider === "smtp") {
     return smtpEmailProvider(config);
+  }
+  // Mass (marketing) email via Amazon SES — 12 FR-33, ADR 0011.
+  if (channel === "EMAIL" && provider === "ses") {
+    return sesEmailProvider(config);
   }
   // WhatsApp via the Meta Cloud API (12 FR-26) — session messages wired; the
   // WABA + template approvals stay the client's external steps.

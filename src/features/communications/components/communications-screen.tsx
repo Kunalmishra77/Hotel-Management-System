@@ -11,19 +11,20 @@ import Link from "next/link";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { CampaignBuilder } from "./campaign-builder";
+import { CampaignReports } from "./campaign-reports";
+import type { CampaignReport } from "../campaign-queries";
 import { MessageLog, type LogRow } from "./message-log";
 import { WhatsAppTemplateRow } from "./whatsapp-template-row";
 
 type Template = { id: string; key: string; channel: string; language: string; body: string; providerTemplateId: string | null; isActive: boolean };
 type Automation = { id: string; category: string; triggerEvent: string | null; scheduleOffsetMinutes: number | null; templateKey: string; channel: string; isActive: boolean };
-type Campaign = { id: string; templateKey: string; channel: string; status: string; createdAt: Date };
 
 export type CommsTab = "templates" | "automations" | "campaigns" | "log";
 
 export function CommunicationsScreen(props: {
   templates: Template[];
   automations: Automation[];
-  campaigns: Campaign[];
+  campaigns: CampaignReport[];
   log: LogRow[];
   templateKeys: string[];
   segments: { id: string; name: string; size: number }[];
@@ -100,15 +101,9 @@ export function CommunicationsScreen(props: {
         <div className="space-y-4">
           {props.canManage && <CampaignBuilder templateKeys={props.templateKeys} segments={props.segments} propertyId={props.propertyId} />}
           <Card>
-            <CardHeader><CardTitle className="text-base">Recent campaigns</CardTitle></CardHeader>
-            <CardContent className="space-y-2">
-              {props.campaigns.map((c) => (
-                <div key={c.id} className="flex items-center justify-between rounded-md border p-2 text-sm">
-                  <span>{c.templateKey} · {c.channel}</span>
-                  <span className="text-muted-foreground">{c.status}</span>
-                </div>
-              ))}
-              {props.campaigns.length === 0 && <p className="text-sm text-muted-foreground">No campaigns yet.</p>}
+            <CardHeader><CardTitle className="text-base">Campaign report</CardTitle></CardHeader>
+            <CardContent>
+              <CampaignReports reports={props.campaigns} />
             </CardContent>
           </Card>
         </div>

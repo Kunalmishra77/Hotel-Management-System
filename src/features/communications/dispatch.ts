@@ -16,7 +16,7 @@ import { runWithSystemContext } from "@/lib/context";
 import { writeAudit } from "@/lib/audit";
 import { alertAdmin } from "@/lib/alerts";
 import { logger } from "@/lib/logger";
-import { resolveMessagingProvider, type OutboundMessage } from "@/lib/messaging";
+import { pickMessagingAccount, resolveMessagingProvider, type OutboundMessage } from "@/lib/messaging";
 import type { MessagingAccountConfig } from "@/lib/messaging";
 import { dueScheduledSends } from "./domain/schedule";
 import { buildRenderContext, renderAndEnqueue } from "./outbox";
@@ -53,15 +53,20 @@ export async function dispatchQueuedMessages(
   const now = options.now ?? new Date();
   const batchSize = options.batchSize ?? 100;
 
-  const rows = await db.messageLog.findMany({
-    where: {
-      status: "QUEUED",
-      deadLetteredAt: null,
-      OR: [{ scheduledFor: null }, { scheduledFor: { lte: now } }],
-    },
+  const due = { status: "QUEUED", deadLetteredAt: null, OR: [{ scheduledFor: null }, { scheduledFor: { lte: now } }] };
+  // Guest-facing transactional messages (bills, confirmations, replies) go first; a
+  // 2,000-email campaign (12 FR-35) only fills what is left of the batch, so it can
+  // never hold a bill back for minutes.
+  const urgent = await db.messageLog.findMany({
+    where: { AND: [due, { OR: [{ category: null }, { category: { not: "MARKETING" } }] }] },
     orderBy: { createdAt: "asc" },
     take: batchSize,
   });
+  const marketing =
+    urgent.length < batchSize
+      ? await db.messageLog.findMany({ where: { AND: [due, { category: "MARKETING" }] }, orderBy: { createdAt: "asc" }, take: batchSize - urgent.length })
+      : [];
+  const rows = [...urgent, ...marketing];
 
   const result: DispatchResult = { fetched: rows.length, sent: 0, failed: 0, deadLettered: 0, blocked: 0 };
 
@@ -83,7 +88,9 @@ export async function dispatchQueuedMessages(
     const session = payload.session === true;
     const waMessageId = typeof payload.whatsAppMessageId === "string" ? payload.whatsAppMessageId : null;
 
-    const account = await db.messagingAccount.findFirst({ where: { orgId, channel: row.channel } });
+    // 12 FR-33: marketing email → SES when live; everything else → the regular account.
+    const accounts = await db.messagingAccount.findMany({ where: { orgId, channel: row.channel }, orderBy: { id: "asc" } });
+    const account = pickMessagingAccount(accounts, row.channel, row.category);
     const provider = resolveMessagingProvider(
       account ? { channel: account.channel, provider: account.provider, mode: account.mode, config: account.config as unknown as MessagingAccountConfig } : null,
     );
@@ -113,7 +120,10 @@ export async function dispatchQueuedMessages(
     const attachInvoiceId = (event.payload as Record<string, unknown>)?.attachInvoiceId;
     const attachments =
       row.channel === "EMAIL" && typeof attachInvoiceId === "string" ? await invoiceAttachment(attachInvoiceId) : undefined;
-    const message: OutboundMessage = { channel: row.channel, toAddress: row.toAddress, body, providerTemplateId, templateLanguage, templateParams, templateKey: row.templateKey, attachments };
+    // 12 FR-34/36: a campaign's own subject + the guest's one-click unsubscribe link.
+    const subject = typeof payload.subject === "string" ? payload.subject : null;
+    const unsubscribeUrl = typeof payload.unsubscribeUrl === "string" ? payload.unsubscribeUrl : null;
+    const message: OutboundMessage = { channel: row.channel, toAddress: row.toAddress, body, providerTemplateId, templateLanguage, templateParams, templateKey: row.templateKey, attachments, subject, unsubscribeUrl };
     const send = session ? await provider.sendSession(message) : await provider.sendTemplate(message);
 
     if (send.ok) {

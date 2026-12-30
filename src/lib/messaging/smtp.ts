@@ -22,6 +22,7 @@ import type { Channel } from "@prisma/client";
 import { logger } from "@/lib/logger";
 import type { MessagingAccountConfig, MessagingProvider, OutboundMessage, SendResult } from "./types";
 import { emailSubject } from "./subjects";
+import { unsubscribeHeaders } from "./ses";
 
 type SmtpEnv = { host: string; port: number; user: string; pass: string; from: string; secure: boolean };
 
@@ -54,12 +55,14 @@ export function smtpEmailProvider(_config: MessagingAccountConfig): MessagingPro
         secure: env.secure,
         auth: { user: env.user, pass: env.pass },
       });
-      const subject = emailSubject(message.templateKey);
+      const subject = message.subject || emailSubject(message.templateKey);
       const info = await transport.sendMail({
         from: env.from,
         to: message.toAddress,
         subject,
         text: message.body,
+        // A campaign falling back to SMTP (no SES yet) still offers one-click unsubscribe.
+        headers: unsubscribeHeaders(message.unsubscribeUrl),
         attachments: message.attachments?.map((a) => ({ filename: a.filename, content: a.content, contentType: a.contentType })),
       });
       return { ok: true, providerRef: info.messageId ?? `smtp-${Date.now()}` };

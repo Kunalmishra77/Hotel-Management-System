@@ -34,6 +34,13 @@ export type OutboundMessage = {
    * that cannot carry a file ignore this; the body still goes.
    */
   attachments?: OutboundAttachment[];
+  /** EMAIL subject when the sender chose one (campaigns, 12 FR-34); else per template key. */
+  subject?: string | null;
+  /**
+   * Personal one-click unsubscribe link for a MARKETING email (12 FR-36): put in
+   * the List-Unsubscribe headers. The body already carries it in the footer.
+   */
+  unsubscribeUrl?: string | null;
 };
 
 export type OutboundAttachment = { filename: string; content: Buffer; contentType: string };

@@ -43,6 +43,13 @@ Test-first for render/consent/schedule logic. Sending always off the write path.
 - [x] T-31 Pure `domain/wa-template.ts` (Meta text, param cleaning, name:lang parse) + tests; params captured at enqueue; Meta adapter `sendTemplate`; dispatch passes params + language; template-link card on Communications → Templates. (FR-32)
 - [x] T-30 Actions + queries: reply, mark read, settings, simulate (sandbox); inbox page + settings card.
 
+## Addendum 2026-12-30 — Mass email via Amazon SES (FR-33..37)
+- [x] T-32 Schema: `Campaign` name/subject/propertyId/counts, `MessageLog.campaignId` + index; migration. ADR 0011 (SES over SMTP, SNS verify with node crypto — no new dependency).
+- [x] T-33 Pure domain: `send-plan.ts` (daily-cap day allocation), `ses-notification.ts` (SNS/SES event parse) + unit tests.
+- [x] T-34 `lib/messaging/ses.ts` (pooled SES SMTP, List-Unsubscribe headers, SES id) + `sns.ts` (signature verify); dispatch routes MARKETING email to SES and passes subject/unsubscribe URL.
+- [x] T-35 Actions: launch email campaign (audience, subject, daily plan, dedupe by address), send test, unsubscribe by token; SES webhook branch (delivery/bounce/complaint); campaign report query.
+- [x] T-36 UI: campaign builder (name, subject, audience, test send, plan), campaign report list, public `/unsubscribe/[token]` page + one-click API.
+
 ## E2E
 - [x] T-24 Journey: booking → confirmation queued (sandbox) → delivery webhook → status DELIVERED; opt-out suppresses marketing. (AC-1/2/5/9)
 

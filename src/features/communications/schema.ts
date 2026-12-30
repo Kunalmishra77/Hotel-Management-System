@@ -48,13 +48,33 @@ export const launchCampaignSchema = z
     /** Explicit recipient set (used when no segmentId is given). */
     recipientGuestIds: z.array(z.string().min(1)).max(10_000).default([]),
     propertyId: z.string().min(1).nullish(),
+    /** Mass email (12 FR-34): campaign name + email subject. */
+    name: z.string().trim().max(120).nullish(),
+    subject: z.string().trim().max(150).nullish(),
+    /** "ALL_WITH_EMAIL" targets every guest with an email (EMAIL only, FR-34). */
+    audience: z.enum(["SEGMENT", "LIST", "ALL_WITH_EMAIL"]).nullish(),
+    /** With ALL_WITH_EMAIL: only guests who stayed at `propertyId`. */
+    stayedHereOnly: z.boolean().default(false),
   })
-  // Either a segment or an explicit recipient list must target the campaign.
-  .refine((d) => Boolean(d.segmentId) || d.recipientGuestIds.length > 0, {
+  // A segment, an explicit list, or (email) all guests must target the campaign.
+  .refine((d) => Boolean(d.segmentId) || d.recipientGuestIds.length > 0 || d.audience === "ALL_WITH_EMAIL", {
     message: "Pick a segment or at least one recipient.",
     path: ["recipientGuestIds"],
+  })
+  .refine((d) => d.audience !== "ALL_WITH_EMAIL" || d.channel === "EMAIL", {
+    message: "\"All guests\" is for email campaigns only.",
+    path: ["audience"],
   });
 export type LaunchCampaignInput = z.infer<typeof launchCampaignSchema>;
+
+/** A test email of a campaign to one address (12 FR-34). */
+export const sendCampaignTestSchema = z.object({
+  templateKey: z.string().min(1).max(80),
+  subject: z.string().trim().min(1).max(150),
+  toEmail: z.string().trim().email().max(200),
+  language: z.string().min(2).max(10).default("en"),
+  propertyId: z.string().min(1).nullish(),
+});
 
 export const sendManualSchema = z.object({
   guestId: z.string().min(1),

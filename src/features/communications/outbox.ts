@@ -64,6 +64,10 @@ export type EnqueueArgs = {
   whatsAppMessageId?: string | null;
   /** WhatsApp template parameters in Meta's {{1}}..{{n}} order (12 FR-32). */
   templateParams?: string[];
+  /** Mass email (12 FR-34/36/37): the campaign, its subject, the guest's unsubscribe link. */
+  campaignId?: string | null;
+  subject?: string | null;
+  unsubscribeUrl?: string | null;
 };
 
 /**
@@ -82,6 +86,7 @@ export async function enqueueRendered(tx: Tx, args: EnqueueArgs): Promise<string
       toAddress: args.toAddress,
       status: "QUEUED",
       scheduledFor: args.scheduledFor ?? null,
+      campaignId: args.campaignId ?? null,
     },
     select: { id: true },
   });
@@ -96,6 +101,8 @@ export async function enqueueRendered(tx: Tx, args: EnqueueArgs): Promise<string
       ...(args.attachInvoiceId ? { attachInvoiceId: args.attachInvoiceId } : {}),
       ...(args.whatsAppMessageId ? { session: true, whatsAppMessageId: args.whatsAppMessageId } : {}),
       ...(args.templateParams ? { templateParams: args.templateParams } : {}),
+      ...(args.subject ? { subject: args.subject } : {}),
+      ...(args.unsubscribeUrl ? { unsubscribeUrl: args.unsubscribeUrl } : {}),
     },
   });
 
@@ -118,7 +125,7 @@ export async function enqueueRendered(tx: Tx, args: EnqueueArgs): Promise<string
  */
 export async function deadLetterRender(
   tx: Tx,
-  args: Omit<EnqueueArgs, "body" | "scheduledFor" | "attachInvoiceId" | "whatsAppMessageId" | "templateParams"> & { error: string },
+  args: Omit<EnqueueArgs, "body" | "scheduledFor" | "attachInvoiceId" | "whatsAppMessageId" | "templateParams" | "subject" | "unsubscribeUrl"> & { error: string },
 ): Promise<string> {
   const log = await tx.messageLog.create({
     data: {
@@ -131,6 +138,7 @@ export async function deadLetterRender(
       status: "FAILED",
       error: args.error,
       deadLetteredAt: new Date(),
+      campaignId: args.campaignId ?? null,
     },
     select: { id: true },
   });
@@ -170,6 +178,7 @@ export async function renderAndEnqueue(
       category: args.category,
       templateKey: args.templateKey,
       toAddress: args.toAddress,
+      campaignId: args.campaignId ?? null,
       error: "RENDER_MISSING_VAR",
     });
     return { id, deadLettered: true };

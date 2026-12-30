@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { hasPermission } from "@/lib/permissions";
 import { requirePermission } from "@/lib/auth/guard";
-import { listAutomations, listCampaigns, listMessageLog, listTemplates } from "@/features/communications/queries";
+import { listAutomations, listMessageLog, listTemplates } from "@/features/communications/queries";
+import { listCampaignReports } from "@/features/communications/campaign-queries";
 import { listSegments } from "@/features/ai/queries";
 import { CommunicationsScreen } from "@/features/communications/components/communications-screen";
 
@@ -19,7 +20,7 @@ export default async function CommunicationsPage({ searchParams }: { searchParam
   const [templates, automations, campaigns, log, segments] = await Promise.all([
     listTemplates(user),
     listAutomations(user),
-    listCampaigns(user),
+    listCampaignReports(user),
     // All-hotels (no active property) → log across every accessible property, so the
     // page is never empty; a focused property narrows it.
     listMessageLog(user, propertyId ? { propertyId, limit: 50 } : { limit: 50 }),

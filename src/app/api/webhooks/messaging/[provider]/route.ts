@@ -8,6 +8,7 @@
  */
 import { handleMessagingWebhook } from "@/features/communications/webhook";
 import { handleMetaWebhook, verifyMetaSubscription } from "@/features/communications/whatsapp-webhook";
+import { handleSesWebhook } from "@/features/communications/ses-webhook";
 import { isDomainError, ErrorCode } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 
@@ -39,6 +40,11 @@ export async function POST(
     if (provider === "meta_cloud") {
       const outcome = await handleMetaWebhook(rawBody, request.headers.get("x-hub-signature-256") ?? "");
       return Response.json({ status: outcome.status }, { status: 200 });
+    }
+    if (provider === "ses") {
+      // Amazon SNS → SES delivery / bounce / complaint (12 FR-37); SNS signature verified inside.
+      const status = await handleSesWebhook(rawBody);
+      return Response.json({ status }, { status: 200 });
     }
     const outcome = await handleMessagingWebhook({ provider, rawBody, signature });
     return Response.json({ status: outcome.status }, { status: 200 });
