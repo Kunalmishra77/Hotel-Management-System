@@ -52,7 +52,7 @@ export function InvoiceHistory({
     const live = !isCredit && !voided;
     const open = selected === inv.id;
     // Which bill of a split stay this is (older invoices cover the whole stay).
-    const partTag = inv.billPart && inv.billPart !== "DIRECT" ? `${billPartLabel(inv.billPart)} bill (hotel copy) · ` : inv.billPart === "DIRECT" ? "Direct bill · " : "";
+    const partTag = inv.billPart ? `${billPartLabel(inv.billPart)} bill${isGuestBill(inv.billPart) ? "" : " (hotel copy)"} · ` : "";
     const label = partTag + (isCredit
       ? `Credit note · cancels ${inv.cancelsInvoiceId ? (numberOf.get(inv.cancelsInvoiceId) ?? "a bill") : "a bill"}`
       : voided

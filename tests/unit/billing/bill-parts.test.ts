@@ -119,6 +119,8 @@ describe("Direct = ONE bill; every OTA (Booking.com too) = room bill + ONE extra
     const parts = billParts(lines, [pay("ONLINE", 441_000), pay("UPI", 92_000 + 4_600)], bcom);
     expect(parts.map((p) => [p.part, p.lineIds.length])).toEqual([["BOOKING_COM", 2], ["DIRECT", 3]]);
     expect(parts[0]!.balancePaise).toBe(0);
+    // Its guest usually pays at the hotel, so the Booking.com room bill is shared too (client, 31 Dec 2026).
+    expect(parts.map((p) => p.guestBill)).toEqual([true, true]);
   });
   it("Direct: one bill with everything", () => {
     const parts = billParts([night("2026-12-01"), ...extras()], [], { bookingSource: "DIRECT", extensions: [] });

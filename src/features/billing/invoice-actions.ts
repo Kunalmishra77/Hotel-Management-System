@@ -79,9 +79,9 @@ export async function shareInvoice(input: {
     });
     if (!invoice) throw new NotFoundError("Invoice not found.");
     authorize(user, "folio:view", invoice.propertyId);
-    // Only the direct bill goes to the guest; an OTA bill is the hotel's copy.
+    // Only the direct bill (and a Booking.com room bill) goes to the guest; a prepaid OTA's bill is the hotel's copy.
     if (!isGuestBill(invoice.billPart)) {
-      const msg = `${invoice.number} is the ${billPartLabel(invoice.billPart)} bill — the hotel's copy. Only the Direct bill is shared with the guest.`;
+      const msg = `${invoice.number} is the ${billPartLabel(invoice.billPart)} bill — the hotel's copy. Only the Direct (and Booking.com) bills are shared with the guest.`;
       throw new DomainError(ErrorCode.VALIDATION_FAILED, msg, { publicMessage: msg });
     }
     const guestId = invoice.folio.reservation?.guestId;

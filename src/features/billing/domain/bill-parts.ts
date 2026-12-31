@@ -66,7 +66,13 @@ const isRetention = (l: PartLine) =>
 
 export const partOfSource = (source: string | null): string =>
   (source && OTA_SOURCES.has(source) && !SINGLE_BILL_OTA_SOURCES.has(source) ? source : DIRECT_PART);
-export const isGuestBill = (part: string | null): boolean => part === null || part === DIRECT_PART;
+/**
+ * OTA bills the guest may receive. A prepaid OTA's room bill is the hotel's copy
+ * (the guest has the OTA's own invoice); a Booking.com guest usually pays at the
+ * hotel, so that room bill is shared too (client, 31 Dec 2026).
+ */
+export const GUEST_SHAREABLE_OTA_PARTS: ReadonlySet<string> = new Set(["BOOKING_COM"]);
+export const isGuestBill = (part: string | null): boolean => part === null || part === DIRECT_PART || GUEST_SHAREABLE_OTA_PARTS.has(part);
 export const billPartLabel = (part: string | null): string => (part === null ? "Whole stay" : part === DIRECT_PART ? "Direct" : (OTA_LABEL[part] ?? part));
 
 /** The booking source a given night was sold through. */
