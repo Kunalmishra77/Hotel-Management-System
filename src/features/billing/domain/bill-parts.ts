@@ -31,11 +31,17 @@
  * room the guest paid online, and one bill for ALL extras (food, laundry… together,
  * never one bill per extra). A stay with no extras has just the one room bill.
  * Booking.com stays invoiced before this rule keep their two bills as issued.
+ *
+ * Client, 31 Dec 2026 — reversed: **Booking.com is two bills like every OTA**
+ * (room nights on the Booking.com bill; extras, early check-in and any direct
+ * extension on the Direct bill). Direct stays stay one bill. Bills already issued
+ * keep their numbers; correcting an old one-bill Booking.com stay makes it the
+ * Direct bill and its nights get their own Booking.com bill.
  */
 export const DIRECT_PART = "DIRECT";
 export const OTA_SOURCES: ReadonlySet<string> = new Set(["AIRBNB", "BOOKING_COM", "AGODA", "MAKEMYTRIP", "GOIBIBO", "EXPEDIA"]);
-/** OTA channels billed on ONE bill with the rest of the stay (client, 10 Dec 2026). Still OTAs for reports/payouts. */
-export const SINGLE_BILL_OTA_SOURCES: ReadonlySet<string> = new Set(["BOOKING_COM"]);
+/** OTA channels billed on ONE bill with the rest of the stay. Booking.com was here 10–31 Dec 2026; none now (client, 31 Dec 2026). */
+export const SINGLE_BILL_OTA_SOURCES: ReadonlySet<string> = new Set<string>([]);
 
 const OTA_LABEL: Record<string, string> = {
   AIRBNB: "Airbnb", BOOKING_COM: "Booking.com", AGODA: "Agoda", MAKEMYTRIP: "MakeMyTrip", GOIBIBO: "Goibibo", EXPEDIA: "Expedia",

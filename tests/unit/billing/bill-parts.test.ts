@@ -30,10 +30,10 @@ describe("bill parts — OTA nights on their own bill, everything paid at the ho
     expect(parts.map((p) => [p.label, p.guestBill])).toEqual([["MakeMyTrip", false], ["Direct", true]]);
   });
 
-  it("a Booking.com stay paid at the hotel with only a round-off is ONE bill, fully paid (Shivam)", () => {
+  it("a Booking.com stay paid at the hotel with only a round-off is ONE (Booking.com) bill, fully paid (Shivam)", () => {
     const lines = [line("ROOM", 515_600, "2026-10-01"), roundOff(-80)];
     const parts = billParts(lines, [pay("UPI", 541_300)], bcom);
-    expect(parts.map((p) => p.part)).toEqual(["DIRECT"]);
+    expect(parts.map((p) => p.part)).toEqual(["BOOKING_COM"]);
     expect(parts[0]!.balancePaise).toBe(0);
   });
 
@@ -112,20 +112,19 @@ describe("discounts on an OTA stay (Jarl Meijer, client 23 Nov 2026)", () => {
   });
 });
 
-describe("Booking.com and Direct = ONE bill; prepaid OTAs = room bill + ONE extras bill (client, 10 Dec 2026)", () => {
+describe("Direct = ONE bill; every OTA (Booking.com too) = room bill + ONE extras bill (client, 31 Dec 2026)", () => {
   const extras = () => [line("FOOD", 30_000, "2026-12-01"), line("LAUNDRY", 12_000, "2026-12-01"), line("TRANSFER", 50_000, "2026-12-02")];
-  it("Booking.com: room + food + laundry + taxi all on one bill, online money included", () => {
+  it("Booking.com: room nights on the Booking.com bill, food + laundry + taxi on the Direct bill; online money pays the room", () => {
     const lines = [night("2026-12-01"), night("2026-12-02"), ...extras()];
-    const parts = billParts(lines, [pay("ONLINE", 220_500), pay("UPI", 300_000)], bcom);
-    expect(parts.map((p) => p.part)).toEqual(["DIRECT"]);
-    expect(parts[0]!.lineIds).toHaveLength(5);
-    expect(parts[0]!.balancePaise).toBe(parts[0]!.chargesPaise - 520_500);
+    const parts = billParts(lines, [pay("ONLINE", 441_000), pay("UPI", 92_000 + 4_600)], bcom);
+    expect(parts.map((p) => [p.part, p.lineIds.length])).toEqual([["BOOKING_COM", 2], ["DIRECT", 3]]);
+    expect(parts[0]!.balancePaise).toBe(0);
   });
   it("Direct: one bill with everything", () => {
     const parts = billParts([night("2026-12-01"), ...extras()], [], { bookingSource: "DIRECT", extensions: [] });
     expect(parts.map((p) => [p.part, p.lineIds.length])).toEqual([["DIRECT", 4]]);
   });
-  for (const src of ["MAKEMYTRIP", "GOIBIBO", "AGODA", "EXPEDIA", "AIRBNB"]) {
+  for (const src of ["MAKEMYTRIP", "GOIBIBO", "AGODA", "EXPEDIA", "AIRBNB", "BOOKING_COM"]) {
     it(`${src}: two bills — the room nights, and ALL extras together on one bill`, () => {
       const ctx: PartContext = { bookingSource: src, extensions: [] };
       const parts = billParts([night("2026-12-01"), night("2026-12-02"), ...extras()], [pay("ONLINE", 441_000)], ctx);
@@ -134,10 +133,10 @@ describe("Booking.com and Direct = ONE bill; prepaid OTAs = room bill + ONE extr
       expect(billParts([night("2026-12-01")], [pay("ONLINE", 220_500)], ctx).map((p) => p.part)).toEqual([src]);
     });
   }
-  it("a Booking.com booking's online payment pays its one bill, even with an MMT extension", () => {
+  it("a Booking.com booking's online payment pays its Booking.com bill, even with an MMT extension", () => {
     const ctx: PartContext = { bookingSource: "BOOKING_COM", extensions: [{ fromDate: d("2026-12-03"), toDate: d("2026-12-04"), source: "MAKEMYTRIP" }] };
-    expect(otaPaymentPart(pay("ONLINE", 1), ctx, ["MAKEMYTRIP"])).toBeNull();
+    expect(otaPaymentPart(pay("ONLINE", 1), ctx, ["BOOKING_COM", "MAKEMYTRIP"])).toBe("BOOKING_COM");
     const parts = billParts([night("2026-12-01"), night("2026-12-03")], [], ctx);
-    expect(parts.map((p) => p.part)).toEqual(["MAKEMYTRIP", "DIRECT"]);
+    expect(parts.map((p) => p.part)).toEqual(["BOOKING_COM", "MAKEMYTRIP"]);
   });
 });

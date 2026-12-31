@@ -90,10 +90,10 @@ describe("voucherLines — which lines a voucher speaks for", () => {
     expect(voucherLines(lines, ctx, "AGODA").nights.map((l) => l.id)).toEqual(["n1", "n2b"]);
   });
 
-  it("Booking.com (one bill with the extras): nights only, never the shared round-off", () => {
+  it("Booking.com is its own bill now (client, 31 Dec 2026): its nights and the round-off on that bill", () => {
     const lines = [line("n1", "ROOM", "2026-12-28", 300_000), line("r", "MISC", "2026-12-31", -40, "Round off")];
     const v = voucherLines(lines, { bookingSource: "BOOKING_COM", extensions: [] }, "BOOKING_COM");
     expect(v.nights.map((l) => l.id)).toEqual(["n1"]);
-    expect(v.roundOffs).toEqual([]);
+    expect(v.roundOffs.map((l) => l.id)).toEqual(["r"]);
   });
 });

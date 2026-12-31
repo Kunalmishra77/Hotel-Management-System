@@ -44,7 +44,7 @@ export function billLines(folio: FolioForBill, requestedPart?: string | null, op
   let billPart: string;
   if (requestedPart) {
     if (!parts.some((p) => p.part === requestedPart)) {
-      // Booking.com was split into two bills before 10 Dec 2026; it is one bill now.
+      // A channel billed as one bill with the Direct part (none since 31 Dec 2026; Booking.com 10–31 Dec).
       if (SINGLE_BILL_OTA_SOURCES.has(requestedPart)) fail(`${billPartLabel(requestedPart)} stays are one bill now — use "Correct bill" on this stay's Direct bill; it takes this bill in.`);
       fail(`This stay has no ${billPartLabel(requestedPart)} charges to invoice.`);
     }
