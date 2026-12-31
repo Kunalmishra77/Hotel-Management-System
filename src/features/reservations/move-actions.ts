@@ -137,7 +137,7 @@ export async function modifyReservation(input: unknown): Promise<Result<MoveResu
             await tx.roomAllocation.create({
               data: { propertyId: r.propertyId, reservationId: r.id, roomId: newRoomId, startDate: checkInDate, endDate: checkOutDate },
             });
-            await tx.reservation.updateMany({ where: { id: r.id }, data: { checkInDate, checkOutDate, nights } });
+            await tx.reservation.updateMany({ where: { id: r.id }, data: { checkInDate, checkOutDate, nights, needsAttention: null } });
 
             if (newRoomId !== oldRoomId) {
               await tx.room.updateMany({ where: { id: oldRoomId }, data: { status: "VACANT" } });
@@ -614,6 +614,8 @@ export async function reallocateRoom(input: unknown): Promise<Result<MoveResult>
             await tx.roomAllocation.create({
               data: { propertyId: r.propertyId, reservationId: r.id, roomId: toRoomId, startDate: windowStart, endDate: r.checkOutDate },
             });
+            // A room is now held for the stay, so an OTA oversell / mapping flag is resolved (03 FR-14).
+            await tx.reservation.updateMany({ where: { id: r.id, needsAttention: { not: null } }, data: { needsAttention: null } });
             if (alloc) {
               await tx.room.updateMany({ where: { id: alloc.roomId }, data: { status: vacatedStatus } });
               await emitEvent(tx, { type: "RoomStatusChanged", aggregateId: alloc.roomId, propertyId: r.propertyId, payload: { to: vacatedStatus, reason: "room-move" } });

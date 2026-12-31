@@ -154,7 +154,9 @@ export async function checkIn(input: unknown): Promise<Result<LifecycleResult>> 
         // loser's tx rolls back on the CONFLICT).
         const flipped = await tx.reservation.updateMany({
           where: { id: r.id, status: r.status as never },
-          data: { status: "IN_HOUSE", checkInAt: new Date() },
+          // In the house means in a room: an OTA "needs attention" flag (oversell /
+          // mapping missing) is resolved once reception checks the guest in (03 FR-14).
+          data: { status: "IN_HOUSE", checkInAt: new Date(), needsAttention: null },
         });
         if (flipped.count !== 1) {
           throw new DomainError(ErrorCode.CONFLICT, "This booking is no longer available to check in.");

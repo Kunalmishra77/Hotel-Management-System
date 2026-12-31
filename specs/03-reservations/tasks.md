@@ -86,3 +86,6 @@ Ordered, small, test-first for domain. Each ends at `rules/definition-of-done.md
 - [x] **T-60** (client, 20 Dec 2026 — FR-BF-1) Bookings list Room + Room type filters: `domain/finder.ts roomKey/matchRoomIds`, `finder-queries.ts`, `components/bookings-finder.tsx`. Test: unit `finder-room-filter.test.ts`.
 - [x] **T-61** (client, 21 Dec 2026 — FR-RT-1) Channel-scoped rate change: `domain/stay-channels.ts`, `setRoomRateSchema.channel`, `move-actions.ts setRoomRate`, `billing correctRoomRate.onlyNights`, `components/rate-channel-picker.tsx` on Edit room rate + Fix room rate. Test: unit `stay-channels.test.ts`.
 - [x] **T-62** (client, 23 Dec 2026 — FR-26a) Form C: OCI card / visa-not-required hides the visa date fields. `components/check-in-cform-step.tsx`.
+
+## Addendum 2026-12-31 — attention flag resolves
+- [x] T-NA-1: clear `needsAttention` on check-in (`lifecycle-actions`) and on room assign / move / modify (`move-actions`); one-off cleanup of the stale flag on BK-AKV7L13E (FR-14).
