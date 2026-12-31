@@ -15,6 +15,8 @@ import { GuestHistorySection } from "@/features/guest-history/components/guest-h
 import { GuestStaysCard } from "@/features/guest-history/components/guest-stays-card";
 import { listGuestMessages } from "@/features/communications/queries";
 import { GuestConversationCard } from "@/features/communications/components/guest-conversation-card";
+import { getGuestDues } from "@/features/billing/guest-dues-queries";
+import { GuestDuesCard } from "@/features/billing/components/guest-dues-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -46,13 +48,16 @@ export default async function GuestProfilePage({ params }: { params: Promise<{ i
   const preferredCategory = history.preferredCategoryId
     ? await db.scoped(user).roomCategory.findFirst({ where: { id: history.preferredCategoryId }, select: { name: true } })
     : null;
+  // Payments & dues — live from the folios (06 FR-GD-1), for users who can see bills.
+  const dues = hasPermission(user, "folio:view") ? await getGuestDues(user, id) : null;
+  const outstandingPaise = dues ? dues.duePaise : (history.outstandingPaise ?? 0);
   const tier = guestTier({ visits: history.visits, revenuePaise: history.totalRevenuePaise ?? 0 });
 
   const stats: { label: string; value: string; icon: React.ReactNode; tone?: string }[] = [
     { label: "Visits", value: String(history.visits), icon: <CalendarCheck /> },
     { label: "Room-nights", value: String(history.totalRoomNights), icon: <BedDouble /> },
     { label: "Lifetime spend", value: formatINR(history.totalRevenuePaise ?? 0), icon: <IndianRupee /> },
-    { label: "Outstanding", value: formatINR(history.outstandingPaise ?? 0), icon: <Wallet />, tone: (history.outstandingPaise ?? 0) > 0 ? "text-amber-700 dark:text-amber-400" : "text-success" },
+    { label: "Outstanding", value: formatINR(outstandingPaise), icon: <Wallet />, tone: outstandingPaise > 0 ? "text-amber-700 dark:text-amber-400" : "text-success" },
     { label: "Last stay", value: history.lastStayAt ? history.lastStayAt.toISOString().slice(0, 10) : "—", icon: <Clock /> },
   ];
 
@@ -102,6 +107,7 @@ export default async function GuestProfilePage({ params }: { params: Promise<{ i
           <GuestProfile guest={guest} canRevealPii={hasPermission(user, "guest:view-pii")} canManage={canManage} />
         </div>
         <div className="space-y-6 lg:col-span-2">
+          {dues ? <GuestDuesCard guestId={guest.id} dues={dues} canPay={hasPermission(user, "payment:record")} /> : null}
           <GuestStaysCard stays={stays} />
           <GuestHistorySection history={history} preferredCategoryName={preferredCategory?.name ?? null} />
           {messages ? <GuestConversationCard messages={messages} /> : null}
