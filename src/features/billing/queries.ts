@@ -8,8 +8,9 @@ import { localDayInstants, localToday } from "@/lib/local-day";
 import { authorize } from "@/lib/permissions";
 import type { Prisma } from "@prisma/client";
 import { folioBalance } from "./domain/balance";
-import { billParts, lineSource, type BillPart, type PartContext } from "./domain/bill-parts";
+import { billParts, type BillPart, type PartContext } from "./domain/bill-parts";
 import { activeLines, lastBilledRoomRate } from "./domain/reversal";
+import { voucherLines } from "./domain/voucher-match";
 import { outstandingAcrossJourneys, type JourneyFolio } from "./domain/journey";
 import type { SessionClaims } from "@/lib/auth/claims";
 
@@ -490,12 +491,10 @@ export async function otaNightsGrossPaise(user: SessionClaims, reservationId: st
   });
   if (!folio) return null;
   authorize(user, "folio:view", folio.propertyId);
-  const byId = new Map(folio.lines.map((l) => [l.id, l]));
   const ctx: PartContext = { bookingSource: folio.reservation?.source ?? null, extensions: folio.reservation?.extensions ?? [] };
+  // The voucher's nights + a round-off on that OTA's own bill (06 FR-VM-1).
+  const { nights, roundOffs } = voucherLines(folio.lines, ctx, source);
   let total = 0;
-  for (const l of activeLines(folio.lines)) {
-    if (lineSource(l, byId, ctx) !== source) continue;
-    total += Number(l.amountPaise) + l.cgstPaise + l.sgstPaise + l.igstPaise;
-  }
+  for (const l of [...nights, ...roundOffs]) total += Number(l.amountPaise) + l.cgstPaise + l.sgstPaise + l.igstPaise;
   return total;
 }

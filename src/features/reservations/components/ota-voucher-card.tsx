@@ -13,20 +13,26 @@
  * voucher. It runs by itself right after a voucher is uploaded (for users who may
  * change charges) and is also a button. The action comes from the page (billing
  * owns it), so this module never imports billing.
+ *
+ * Any OTA (client, 31 Dec 2026): Agoda / Expedia / Booking.com / Airbnb invoices
+ * (and an MMT PDF that can't be read) are attached with their two figures typed —
+ * total paid incl. GST + the GST — then matched the same way.
  */
 import { Fragment, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatINR } from "@/lib/utils";
-import { attachOtaVoucher } from "../voucher-actions";
+import { attachOtaVoucher, attachOtaVoucherManual } from "../voucher-actions";
 import type { OtaVoucherView } from "../queries";
 
 type MatchResult = { changed: boolean; topUpPaise: number; billedGrossPaise: number; bills: { number: string; revision: number; totalPaise: number }[] };
 type MatchAction = (input: { reservationId: string }) => Promise<{ ok: true; data: MatchResult } | { ok: false; error: { message: string } }>;
 
 const P = { showPaise: true };
-const LABEL: Record<string, string> = { MAKEMYTRIP: "MakeMyTrip", GOIBIBO: "Goibibo" };
+const LABEL: Record<string, string> = { MAKEMYTRIP: "MakeMyTrip", GOIBIBO: "Goibibo", AGODA: "Agoda", EXPEDIA: "Expedia", BOOKING_COM: "Booking.com", AIRBNB: "Airbnb" };
+/** Channels whose voucher PDF is read automatically (the Go-MMT layout). */
+const AUTO_READ = new Set(["MAKEMYTRIP", "GOIBIBO"]);
 const day = (d: Date) => new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 
 export function OtaVoucherCard({
@@ -35,6 +41,8 @@ export function OtaVoucherCard({
   canAttach,
   billedGrossPaise,
   matchAction,
+  otaSources,
+  channelRef,
 }: {
   reservationId: string;
   voucher: OtaVoucherView | null;
@@ -43,12 +51,23 @@ export function OtaVoucherCard({
   billedGrossPaise: number | null;
   /** Billing's matchBillToVoucher, when the user may change charges; else null. */
   matchAction: MatchAction | null;
+  /** The OTA channels on this stay (booking + extensions). */
+  otaSources: string[];
+  /** The stay's OTA booking id, when known (prefills the typed form). */
+  channelRef: string | null;
 }) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const firstSource = otaSources[0] ?? "MAKEMYTRIP";
+  // Typed figures: the default for an OTA whose PDF isn't read automatically.
+  const [manual, setManual] = useState(!AUTO_READ.has(firstSource));
+  const [src, setSrc] = useState(firstSource);
+  const [ref, setRef] = useState(channelRef ?? "");
+  const [gross, setGross] = useState("");
+  const [tax, setTax] = useState("");
 
   const describe = (r: MatchResult): string => {
     if (!r.changed) return "The bill already matches the voucher.";
@@ -69,11 +88,21 @@ export function OtaVoucherCard({
     const fd = new FormData();
     fd.set("reservationId", reservationId);
     fd.set("file", file);
+    if (manual) {
+      fd.set("source", src);
+      fd.set("channelRef", ref);
+      fd.set("grossRupees", gross);
+      fd.set("taxRupees", tax || "0");
+    }
     setError(null);
     setDone(null);
     start(async () => {
-      const res = await attachOtaVoucher(fd);
-      if (!res.ok) { setError(res.error.message); return; }
+      const res = manual ? await attachOtaVoucherManual(fd) : await attachOtaVoucher(fd);
+      if (!res.ok) {
+        setError(manual ? res.error.message : `${res.error.message} You can type the voucher's figures instead.`);
+        if (!manual) setManual(true);
+        return;
+      }
       if (fileRef.current) fileRef.current.value = "";
       // The bill follows the voucher right away (client: "uploaded, but billing didn't change").
       const matched = await match();
@@ -142,7 +171,7 @@ export function OtaVoucherCard({
             ) : null}
           </>
         ) : (
-          <p className="text-sm text-muted-foreground">Upload the {label === "OTA" ? "MakeMyTrip / Goibibo" : label} voucher PDF from the booking email. The stay then shows what the OTA keeps and pays you, and a MyBiz booking&apos;s company GST details fill the bill.</p>
+          <p className="text-sm text-muted-foreground">Upload the OTA&apos;s voucher / invoice PDF from the booking email. The bill is then matched to it to the paisa. A MakeMyTrip / Goibibo voucher is read by itself; for any other OTA, type its total and GST.</p>
         )}
 
         {mismatch && matchAction ? (
@@ -150,11 +179,34 @@ export function OtaVoucherCard({
             {pending ? "Matching…" : "Match bill to voucher"}
           </Button>
         ) : null}
+        {canAttach && manual ? (
+          <div className="grid gap-2 sm:grid-cols-2" data-testid="ota-voucher-manual">
+            {otaSources.length > 1 ? (
+              <label className="grid gap-1 text-sm">OTA
+                <select value={src} onChange={(e) => setSrc(e.target.value)} className="min-h-11 rounded-md border bg-background px-2">
+                  {otaSources.map((s) => <option key={s} value={s}>{LABEL[s] ?? s}</option>)}
+                </select>
+              </label>
+            ) : null}
+            <label className="grid gap-1 text-sm">Booking ID (as on the voucher)
+              <input value={ref} onChange={(e) => setRef(e.target.value)} className="min-h-11 rounded-md border bg-background px-2 font-mono" autoComplete="off" />
+            </label>
+            <label className="grid gap-1 text-sm">Total the guest paid, incl. GST (₹)
+              <input value={gross} onChange={(e) => setGross(e.target.value)} type="number" step="0.01" min="0" inputMode="decimal" className="min-h-11 rounded-md border bg-background px-2 tabular-nums" />
+            </label>
+            <label className="grid gap-1 text-sm">GST in that total (₹)
+              <input value={tax} onChange={(e) => setTax(e.target.value)} type="number" step="0.01" min="0" inputMode="decimal" className="min-h-11 rounded-md border bg-background px-2 tabular-nums" />
+            </label>
+          </div>
+        ) : null}
         {canAttach ? (
           <div className="flex flex-wrap items-center gap-2">
             <input ref={fileRef} type="file" accept="application/pdf,.pdf" className="max-w-full text-sm file:mr-2 file:min-h-11 file:rounded-md file:border file:bg-background file:px-3" data-testid="ota-voucher-file" aria-label="Voucher PDF" />
             <Button type="button" variant="outline" onClick={upload} disabled={pending} data-testid="ota-voucher-attach">
               {pending ? "Reading…" : voucher ? "Replace voucher" : "Attach voucher"}
+            </Button>
+            <Button type="button" variant="ghost" onClick={() => setManual((m) => !m)} disabled={pending} className="min-h-11 text-sm">
+              {manual ? "Read the PDF instead" : "Type the figures"}
             </Button>
           </div>
         ) : null}

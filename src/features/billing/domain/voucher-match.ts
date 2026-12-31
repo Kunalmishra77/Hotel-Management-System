@@ -14,6 +14,8 @@
  *     difference is recorded as received from the OTA, so the stay closes at ₹0.
  */
 import { grossWithGstPaise } from "@/lib/tax";
+import { activeLines, type LedgerLine } from "./reversal";
+import { assignParts, DIRECT_PART, lineSource, partOfSource, type PartContext, type PartLine } from "./bill-parts";
 
 export type MatchNight = { id: string; businessDate: Date; quantity: number; unitPaise: number; amountPaise: number; gstPaise: number };
 export type MatchRoundOff = { id: string; grossPaise: number };
@@ -81,4 +83,26 @@ export function planVoucherMatch(input: {
  */
 export function paymentTopUpPaise(balanceAfterPaise: number): number | null {
   return balanceAfterPaise > 0 && balanceAfterPaise <= MAX_PAISE_GAP ? balanceAfterPaise : null;
+}
+
+const ROUND_OFF = /^round[ -]?off/i;
+
+/**
+ * Which live folio lines a voucher of `source` speaks for:
+ *  - nights: ROOM lines sold through that OTA (the night's own channel — a direct
+ *    extension's nights are never re-priced to an OTA voucher);
+ *  - round-offs: small "Round off" lines that sit on that OTA's OWN bill (the
+ *    round-off has no channel; bill-parts puts it on the OTA bill when the Direct
+ *    bill has no real charges). A single-bill OTA (Booking.com) shares the Direct
+ *    bill with the extras, so its round-off is left alone.
+ */
+export function voucherLines<L extends PartLine & LedgerLine>(lines: readonly L[], ctx: PartContext, source: string): { nights: L[]; roundOffs: L[] } {
+  const byId = new Map(lines.map((l) => [l.id, l]));
+  const parts = assignParts(lines, ctx);
+  const otaPart = partOfSource(source);
+  const live = activeLines(lines);
+  return {
+    nights: live.filter((l) => l.type === "ROOM" && lineSource(l, byId, ctx) === source),
+    roundOffs: otaPart === DIRECT_PART ? [] : live.filter((l) => l.type === "MISC" && ROUND_OFF.test((l.description ?? "").trim()) && parts.get(l.id) === otaPart),
+  };
 }

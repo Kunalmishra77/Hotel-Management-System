@@ -56,9 +56,10 @@ export default async function FolioPage({ params }: { params: Promise<{ id: stri
     listStayExtensions(user, id),
     getOtaVoucher(user, id),
   ]);
-  // The voucher card shows on a stay with MakeMyTrip / Goibibo nights, or once a voucher is attached.
-  const VOUCHER_CHANNELS = new Set(["MAKEMYTRIP", "GOIBIBO"]);
-  const voucherStay = !!voucher || VOUCHER_CHANNELS.has(reservation.source) || extensions.some((e) => VOUCHER_CHANNELS.has(e.source));
+  // The voucher card shows on a stay with any OTA nights (client, 31 Dec 2026), or once a voucher is attached.
+  const VOUCHER_CHANNELS = new Set(["MAKEMYTRIP", "GOIBIBO", "AGODA", "EXPEDIA", "BOOKING_COM", "AIRBNB"]);
+  const otaSources = [...new Set([reservation.source, ...extensions.map((e) => e.source)])].filter((s) => VOUCHER_CHANNELS.has(s));
+  const voucherStay = !!voucher || otaSources.length > 0;
   const canAttachVoucher = can(user, "reservation:modify", folioRow.propertyId) || can(user, "reservation:create", folioRow.propertyId);
   // Everyone who sees the bill sees whether it matches the voucher (06 FR-VM-1).
   const billedGrossPaise = voucher ? await otaNightsGrossPaise(user, id, voucher.source) : null;
@@ -99,7 +100,7 @@ export default async function FolioPage({ params }: { params: Promise<{ id: stri
           arrivalGuaranteed: reservation.arrivalGuaranteed,
         }}
       />
-      {voucherStay ? <OtaVoucherCard reservationId={id} voucher={voucher} canAttach={canAttachVoucher} billedGrossPaise={billedGrossPaise} matchAction={canMatchVoucher ? matchBillToVoucher : null} /> : null}
+      {voucherStay ? <OtaVoucherCard reservationId={id} voucher={voucher} canAttach={canAttachVoucher} billedGrossPaise={billedGrossPaise} matchAction={canMatchVoucher ? matchBillToVoucher : null} otaSources={otaSources} channelRef={voucher?.channelRef ?? null} /> : null}
       <OtaPayoutCard payouts={payouts} />
     </>
   );

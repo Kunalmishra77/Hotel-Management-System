@@ -17,10 +17,10 @@ import { toResult, type Result } from "@/lib/result";
 import { gstBpsForCharge, hsnSacForCharge } from "@/lib/constants/gst";
 import { getOtaVoucher } from "@/features/reservations/queries";
 import { computeGst, placeOfSupply } from "./domain/gst";
-import { activeLines, dateKey, nextRoomRevision } from "./domain/reversal";
-import { lineSource, type PartContext } from "./domain/bill-parts";
+import { dateKey, nextRoomRevision } from "./domain/reversal";
+import { partOfSource, type PartContext } from "./domain/bill-parts";
 import { folioBalance } from "./domain/balance";
-import { paymentTopUpPaise, planVoucherMatch } from "./domain/voucher-match";
+import { paymentTopUpPaise, planVoucherMatch, voucherLines } from "./domain/voucher-match";
 import { billingDb, loadFolioContext, withBillingContext } from "./internal";
 import { autoIssueInvoiceOnCheckout } from "./invoice-checkout";
 
@@ -63,13 +63,13 @@ export async function matchBillToVoucher(input: unknown): Promise<Result<Voucher
     if (!ctx) throw new NotFoundError("Folio not found.");
     authorize(user, "folio:charge", ctx.propertyId);
 
-    const byId = new Map(folio.lines.map((l) => [l.id, l]));
     const partCtx: PartContext = { bookingSource: folio.reservation?.source ?? null, extensions: folio.reservation?.extensions ?? [] };
-    const ota = activeLines(folio.lines).filter((l) => lineSource(l, byId, partCtx) === voucher.source);
+    const { nights: otaNights, roundOffs } = voucherLines(folio.lines, partCtx, voucher.source);
+    const ota = [...otaNights, ...roundOffs];
     const gst = (l: { cgstPaise: number; sgstPaise: number; igstPaise: number }) => l.cgstPaise + l.sgstPaise + l.igstPaise;
     const plan = planVoucherMatch({
-      nights: ota.filter((l) => l.type === "ROOM").map((l) => ({ id: l.id, businessDate: l.businessDate, quantity: l.quantity, unitPaise: l.unitPaise, amountPaise: Number(l.amountPaise), gstPaise: gst(l) })),
-      roundOffs: ota.filter((l) => l.type === "MISC" && /^round[ -]?off/i.test(l.description.trim())).map((l) => ({ id: l.id, grossPaise: Number(l.amountPaise) + gst(l) })),
+      nights: otaNights.map((l) => ({ id: l.id, businessDate: l.businessDate, quantity: l.quantity, unitPaise: l.unitPaise, amountPaise: Number(l.amountPaise), gstPaise: gst(l) })),
+      roundOffs: roundOffs.map((l) => ({ id: l.id, grossPaise: Number(l.amountPaise) + gst(l) })),
       voucher,
       gstBpsFor: (unit) => gstBpsForCharge("ROOM", unit),
     });
@@ -152,7 +152,7 @@ export async function matchBillToVoucher(input: unknown): Promise<Result<Voucher
     }
 
     const bills = await client.invoice.findMany({
-      where: { folioId: folio.id, supersededById: null, type: "TAX_INVOICE", OR: [{ billPart: voucher.source }, { billPart: null }] },
+      where: { folioId: folio.id, supersededById: null, type: "TAX_INVOICE", OR: [{ billPart: partOfSource(voucher.source) }, { billPart: null }] },
       select: { number: true, revision: true, totalPaise: true },
       orderBy: { issuedAt: "asc" },
     });

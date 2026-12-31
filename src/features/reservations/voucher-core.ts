@@ -17,9 +17,13 @@ import { resolveStorageAdapter } from "@/lib/storage";
 import { DomainError, ErrorCode, NotFoundError } from "@/lib/errors";
 import type { SessionClaims } from "@/lib/auth/claims";
 import { reservationDb, withReservationContext } from "./internal";
+import type { BookingSource } from "@prisma/client";
 import type { OtaVoucher } from "./domain/ota-voucher";
 
-const LABEL: Record<string, string> = { MAKEMYTRIP: "MakeMyTrip", GOIBIBO: "Goibibo" };
+const LABEL: Record<string, string> = { MAKEMYTRIP: "MakeMyTrip", GOIBIBO: "Goibibo", AGODA: "Agoda", EXPEDIA: "Expedia", BOOKING_COM: "Booking.com", AIRBNB: "Airbnb" };
+
+/** What is stored for a voucher: read from a Go-MMT PDF, or typed from any OTA's invoice (client, 31 Dec 2026). */
+export type VoucherRecordInput = Pick<OtaVoucher, "channelRef" | "bookedVia" | "grossPaise" | "roomChargesPaise" | "taxPaise" | "deductions" | "payablePaise" | "customer"> & { source: BookingSource };
 
 function refuse(msg: string): never {
   throw new DomainError(ErrorCode.VALIDATION_FAILED, msg, { publicMessage: msg });
@@ -29,7 +33,7 @@ export async function attachVoucherCore(
   user: SessionClaims,
   reservationId: string,
   bytes: Buffer,
-  v: OtaVoucher,
+  v: VoucherRecordInput,
 ): Promise<{ id: string }> {
   const r = await reservationDb(user).reservation.findFirst({
     where: { id: reservationId },

@@ -1,6 +1,6 @@
 /** 06 FR-VM-1 — match an OTA stay's bill to the uploaded voucher (client, 31 Dec 2026). */
 import { describe, expect, it } from "vitest";
-import { nightlyUnits, paymentTopUpPaise, planVoucherMatch } from "@/features/billing/domain/voucher-match";
+import { nightlyUnits, paymentTopUpPaise, planVoucherMatch, voucherLines } from "@/features/billing/domain/voucher-match";
 
 const d = (s: string) => new Date(`${s}T00:00:00Z`);
 const bps = () => 500;
@@ -63,5 +63,37 @@ describe("paymentTopUpPaise", () => {
     expect(paymentTopUpPaise(101)).toBeNull();
     expect(paymentTopUpPaise(0)).toBeNull();
     expect(paymentTopUpPaise(-3)).toBeNull();
+  });
+});
+
+describe("voucherLines — which lines a voucher speaks for", () => {
+  const line = (id: string, type: string, date: string, amount: number, description = "", reversalOfId: string | null = null) => ({
+    id, type, description, businessDate: d(date), reversalOfId, amountPaise: amount, cgstPaise: 0, sgstPaise: 0, igstPaise: 0,
+  });
+  const mmt = { bookingSource: "MAKEMYTRIP", extensions: [] };
+
+  it("an MMT stay with no extras: its nights AND the round-off on the MMT bill (the 1249 case)", () => {
+    const lines = [line("n1", "ROOM", "2026-12-28", 238_465), line("n2", "ROOM", "2026-12-29", 238_465), line("r", "MISC", "2026-12-31", -2, "Round off")];
+    const v = voucherLines(lines, mmt, "MAKEMYTRIP");
+    expect(v.nights.map((l) => l.id)).toEqual(["n1", "n2"]);
+    expect(v.roundOffs.map((l) => l.id)).toEqual(["r"]);
+  });
+
+  it("extras on the stay: the round-off rides the Direct bill, so the voucher leaves it alone", () => {
+    const lines = [line("n1", "ROOM", "2026-12-28", 238_465), line("f", "FOOD", "2026-12-28", 50_000), line("r", "MISC", "2026-12-31", -2, "Round off")];
+    expect(voucherLines(lines, mmt, "MAKEMYTRIP").roundOffs).toEqual([]);
+  });
+
+  it("a direct extension's nights are never re-priced to the OTA voucher; reversed nights drop out", () => {
+    const ctx = { bookingSource: "AGODA", extensions: [{ fromDate: d("2026-12-30"), toDate: d("2027-01-01"), source: "DIRECT" }] };
+    const lines = [line("n1", "ROOM", "2026-12-28", 300_000), line("n2", "ROOM", "2026-12-29", 300_000), line("x", "REVERSAL", "2026-12-31", -300_000, "Reversal", "n2"), line("n2b", "ROOM", "2026-12-29", 290_000), line("e1", "ROOM", "2026-12-30", 250_000)];
+    expect(voucherLines(lines, ctx, "AGODA").nights.map((l) => l.id)).toEqual(["n1", "n2b"]);
+  });
+
+  it("Booking.com (one bill with the extras): nights only, never the shared round-off", () => {
+    const lines = [line("n1", "ROOM", "2026-12-28", 300_000), line("r", "MISC", "2026-12-31", -40, "Round off")];
+    const v = voucherLines(lines, { bookingSource: "BOOKING_COM", extensions: [] }, "BOOKING_COM");
+    expect(v.nights.map((l) => l.id)).toEqual(["n1"]);
+    expect(v.roundOffs).toEqual([]);
   });
 });
