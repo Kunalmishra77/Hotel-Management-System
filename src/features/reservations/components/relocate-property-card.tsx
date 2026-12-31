@@ -20,10 +20,11 @@ import { searchAvailability } from "../availability-action";
 import { relocateBeforeCheckIn } from "../transfer-actions";
 import type { AvailableRoom } from "../availability";
 import { roomGstBps } from "@/lib/constants/gst";
+import { grossWithGstPaise } from "@/lib/tax";
 
 const rupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN")}`;
 const toPaise = (r: number) => Math.round(r * 100);
-const withGst = (p: number) => p + 2 * Math.round((p * roomGstBps(p)) / 20_000);
+const withGst = (p: number) => grossWithGstPaise(p, roomGstBps(p));
 
 export function RelocatePropertyCard({
   reservationId,

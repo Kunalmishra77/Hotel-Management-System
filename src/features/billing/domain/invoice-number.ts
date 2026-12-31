@@ -34,6 +34,13 @@ export type NumberHolder = {
   revision: number;
   /** A tax invoice that is neither superseded nor cancelled by a credit note. */
   live: boolean;
+  /**
+   * Replaced by a later revision ("Correct bill"). If that revision kept the
+   * number it is a holder itself; if it moved to another number, this old copy
+   * no longer holds the number (client, 31 Dec 2026 — renumbering to match the
+   * hotel's own register must be able to free a number for another bill).
+   */
+  superseded?: boolean;
 };
 
 export type NumberClaim =
@@ -46,14 +53,19 @@ export type NumberClaim =
  *  - only this bill's OWN earlier, no-longer-live copies have it (a cancelled or
  *    superseded bill of the same folio, same part — or the old whole-stay bill,
  *    part null) → the next revision: one customer, one bill number;
- *  - another bill has it, or this bill still has a live copy → refused.
+ *  - another bill has it (live, or cancelled by a credit note), or this bill still
+ *    has a live copy → refused. Another bill's SUPERSEDED copy does not hold it:
+ *    that bill was re-issued under a different number. The revision still
+ *    counts every copy, so (property, number, revision) stays unique.
  * Credit notes never hold a bill's number, so they are ignored here.
  */
 export function decideNumberClaim(holders: NumberHolder[], target: { folioId: string; billPart: string }): NumberClaim {
   const bills = holders.filter((h) => h.type === "TAX_INVOICE");
   if (bills.length === 0) return { ok: true, revision: 0 };
   const own = (h: NumberHolder) => h.folioId === target.folioId && (h.billPart === target.billPart || h.billPart === null);
-  if (bills.some((h) => !own(h))) return { ok: false, reason: "taken" };
+  // Another bill holds it only through a copy that is still its bill (live or cancelled);
+  // an old copy whose bill moved to a different number has let it go.
+  if (bills.some((h) => !own(h) && !h.superseded)) return { ok: false, reason: "taken" };
   if (bills.some((h) => h.live)) return { ok: false, reason: "live" };
   return { ok: true, revision: Math.max(...holders.map((h) => h.revision)) + 1 };
 }

@@ -34,14 +34,20 @@ describe("computeGst (T-4, FR-4/19, AC-3/4/4b/5)", () => {
   it("inter-state is IGST only (AC-4b)", () => {
     expect(computeGst(100_000, 1800, KA, MH)).toEqual({ cgstPaise: 0, sgstPaise: 0, igstPaise: 18000 });
   });
-  it("rounds each half independently, half-up (AC-5)", () => {
-    // 15 paise @ ... contrived: amount 1 paise @ 1500 bps → total 0.15 → each half 0.075 → 0.
-    // Use a case where the halves round up: total 15 → half 7.5 → 8 + 8 = 16 (sum may exceed by 1).
-    const g = computeGst(100, 3000, KA, KA); // 100 * 0.30 = 30 → half 15 → 15 + 15 = 30
+  it("rounds the line's GST once, then splits CGST = half (half-up), SGST = rest (AC-5, 31 Dec 2026)", () => {
+    const g = computeGst(100, 3000, KA, KA); // 30 → 15 + 15
     expect(g.cgstPaise + g.sgstPaise).toBe(30);
-    const odd = computeGst(50, 3000, KA, KA); // 50*0.30 = 15 → half 7.5 → 8 each → 16
-    expect(odd.cgstPaise).toBe(8);
-    expect(odd.sgstPaise).toBe(8);
+    const odd = computeGst(50, 3000, KA, KA); // 15 → 8 + 7, never 16
+    expect(odd).toEqual({ cgstPaise: 8, sgstPaise: 7, igstPaise: 0 });
+  });
+  it("matches the MakeMyTrip voucher to the paisa (client, 31 Dec 2026)", () => {
+    // NH…4930: ₹2,652.59/night → tax ₹132.63/night (voucher), 3 nights ₹397.89, gross ₹8,355.66.
+    const n = computeGst(265_259, 500, KA, KA);
+    expect(n.cgstPaise + n.sgstPaise).toBe(13_263);
+    expect(3 * (265_259 + n.cgstPaise + n.sgstPaise)).toBe(835_566);
+    // NH…0382: ₹2,384.66/night → ₹119.23/night, gross ₹7,511.67.
+    const r = computeGst(238_466, 500, KA, KA);
+    expect(3 * (238_466 + r.cgstPaise + r.sgstPaise)).toBe(751_167);
   });
   it("roundPaiseHalfUp rounds .5 up", () => {
     expect(roundPaiseHalfUp(7.5)).toBe(8);

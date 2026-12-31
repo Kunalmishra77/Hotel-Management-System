@@ -8,7 +8,7 @@ import { localDayInstants, localToday } from "@/lib/local-day";
 import { authorize } from "@/lib/permissions";
 import type { Prisma } from "@prisma/client";
 import { folioBalance } from "./domain/balance";
-import { billParts, type BillPart, type PartContext } from "./domain/bill-parts";
+import { billParts, lineSource, type BillPart, type PartContext } from "./domain/bill-parts";
 import { activeLines, lastBilledRoomRate } from "./domain/reversal";
 import { outstandingAcrossJourneys, type JourneyFolio } from "./domain/journey";
 import type { SessionClaims } from "@/lib/auth/claims";
@@ -472,4 +472,30 @@ export async function guestBilling(
   // never masks another's due.
   const out = outstandingAcrossJourneys(legs);
   return { revenuePaise: Number(revenue), outstandingPaise: Number(out), invoiceCount };
+}
+
+/**
+ * What the stay bills (room + GST, after reversals) for one OTA's nights — the
+ * figure the OTA voucher card compares with the voucher (06 FR-VM-1). Not a
+ * financial report: reception sees it on the bill anyway.
+ */
+export async function otaNightsGrossPaise(user: SessionClaims, reservationId: string, source: string): Promise<number | null> {
+  const folio = await db.scoped(user).folio.findFirst({
+    where: { reservationId },
+    select: {
+      propertyId: true,
+      lines: { select: { id: true, type: true, description: true, amountPaise: true, cgstPaise: true, sgstPaise: true, igstPaise: true, businessDate: true, revision: true, reversalOfId: true } },
+      reservation: { select: { source: true, extensions: { select: { fromDate: true, toDate: true, source: true } } } },
+    },
+  });
+  if (!folio) return null;
+  authorize(user, "folio:view", folio.propertyId);
+  const byId = new Map(folio.lines.map((l) => [l.id, l]));
+  const ctx: PartContext = { bookingSource: folio.reservation?.source ?? null, extensions: folio.reservation?.extensions ?? [] };
+  let total = 0;
+  for (const l of activeLines(folio.lines)) {
+    if (lineSource(l, byId, ctx) !== source) continue;
+    total += Number(l.amountPaise) + l.cgstPaise + l.sgstPaise + l.igstPaise;
+  }
+  return total;
 }

@@ -71,3 +71,8 @@ The money core — highest test rigor. Test-first for ALL domain fns. Each ends 
 
 ## Addendum 2026-12-30 — advance bill auto-revise at check-out (FR-RV-7)
 - [x] T-RV-8 Pure `domain/advance-bill.ts` (`billsToRevise`, reason) + unit tests; revision core split out of the Correct bill action (`invoice-revise-core.ts`, permission per caller); `invoice-checkout.ts` (server-only) revises outgrown bills, then issues missing ones.
+
+## Addendum 2026-12-31 — OTA voucher match + GST rounding + number release
+- [x] T-VM-1 (FR-19) GST rounded once per line then split (`lib/tax` `lineGstPaise`/`splitIntraStateGst`/`grossWithGstPaise`; `computeGst` delegates). Inclusive back-solve + transfer/relocate cards use the same gross. Tests: unit `billing/domain.test.ts` (MMT voucher cases), `tax/tax.test.ts`, `reservations/domain.test.ts`.
+- [x] T-VM-2 (FR-VM-1) Pure `domain/voucher-match.ts` (`planVoucherMatch`, `paymentTopUpPaise`) + `voucher-match-actions.ts matchBillToVoucher`; auto-run after upload + button on the OTA voucher card; `otaNightsGrossPaise` query. Tests: unit `voucher-match.test.ts`.
+- [x] T-VM-3 (FR-RV-3) Superseded copies of another bill no longer block a number; conflict message names the holder. Tests: unit `invoice-revision-number.test.ts`.

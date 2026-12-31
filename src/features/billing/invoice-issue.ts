@@ -82,7 +82,7 @@ async function holdersOf(tx: Tx, propertyIds: string[], number: string): Promise
     (await tx.invoice.findMany({ where: { cancelsInvoiceId: { in: rows.map((r) => r.id) } }, select: { cancelsInvoiceId: true } }))
       .map((c) => c.cancelsInvoiceId),
   );
-  return rows.map((r) => ({ ...r, live: r.type === "TAX_INVOICE" && !r.supersededById && !credited.has(r.id) }));
+  return rows.map((r) => ({ ...r, live: r.type === "TAX_INVOICE" && !r.supersededById && !credited.has(r.id), superseded: !!r.supersededById }));
 }
 
 /**
@@ -110,9 +110,14 @@ export async function claimInvoiceNumber(
     const number = fmt(input.seq);
     const claim = decideNumberClaim(await holdersOf(tx, propertyIds, number), target);
     if (!claim.ok) {
-      fail(claim.reason === "live"
-        ? `Bill ${number} is already this stay's live bill — use "Correct bill" on it.`
-        : `Bill number ${number} is already used by another bill. Pick a different number.`, ErrorCode.CONFLICT);
+      if (claim.reason === "live") fail(`Bill ${number} is already this stay's live bill — use "Correct bill" on it.`, ErrorCode.CONFLICT);
+      // Name the bill that has it, so staff can renumber that one first (e.g. to swap two numbers).
+      const holder = await tx.invoice.findFirst({
+        where: { number, propertyId: { in: propertyIds }, type: "TAX_INVOICE", supersededById: null },
+        select: { customerName: true, issuedAt: true, cancelsInvoiceId: true, folio: { select: { reservation: { select: { code: true } } } } },
+      });
+      const who = holder ? ` (${holder.customerName}${holder.folio?.reservation?.code ? `, ${holder.folio.reservation.code}` : ""}, dated ${holder.issuedAt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })})` : "";
+      fail(`Bill number ${number} is already used by another bill${who}. To give this bill that number, first change that bill to a different number with "Correct bill", then try again.`, ErrorCode.CONFLICT);
     }
     return { number, revision: (claim as { revision: number }).revision };
   }

@@ -13,6 +13,7 @@
  */
 import Decimal from "decimal.js";
 import { ROOM_TARIFF_BANDS, roomGstBps } from "@/lib/constants/gst";
+import { grossWithGstPaise } from "@/lib/tax";
 
 /**
  * The PRE-TAX nightly rate from the figure an operator typed — 03 (glossary: a
@@ -37,11 +38,11 @@ export function preTaxRatePaise(enteredPaise: number, gstMode: "inclusive" | "ex
   for (const band of ROOM_TARIFF_BANDS) {
     const candidate = Math.round((enteredPaise * 10_000) / (10_000 + band.bps));
     if (roomGstBps(candidate) !== band.bps) continue;
-    // Nearest pre-tax value whose total (+ CGST + SGST, each rounded half-up)
-    // is EXACTLY the inclusive figure — ₹2,400 incl. bills ₹2,400.00 (17 Nov 2026).
+    // Nearest pre-tax value whose total (+ GST rounded once, 06 FR-19) is EXACTLY
+    // the inclusive figure — ₹2,400 incl. bills ₹2,400.00 (17 Nov 2026).
     for (const delta of [0, 1, -1, 2, -2]) {
       const c = candidate + delta;
-      if (c + 2 * Math.round((c * band.bps) / 20_000) === enteredPaise) return c;
+      if (grossWithGstPaise(c, band.bps) === enteredPaise) return c;
     }
     return candidate;
   }
@@ -109,7 +110,7 @@ export function priceReservation(input: BillInput): BillPreview {
  */
 export function rateEntryFor(preTaxPaise: number): { gstInclusive: boolean; enteredPaise: number } {
   const bps = roomGstBps(preTaxPaise);
-  const grossPaise = preTaxPaise + 2 * Math.round((preTaxPaise * bps) / 20_000);
+  const grossPaise = grossWithGstPaise(preTaxPaise, bps);
   if (grossPaise % 100 === 0 && preTaxRatePaise(grossPaise, "inclusive") === preTaxPaise) {
     return { gstInclusive: true, enteredPaise: grossPaise };
   }

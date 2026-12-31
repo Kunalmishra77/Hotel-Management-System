@@ -6,13 +6,9 @@
  * in `src/features/billing/domain/gst.ts`.
  *
  * WHY THIS EXISTS SEPARATELY FROM 06:
- *   06 owns the authoritative folio/invoice GST (`features/billing/domain/gst.ts`)
- *   and keeps its own copy. This module is the shared engine POS (and, in a future
- *   refactor, 06) computes bill previews with. They are intentionally kept in
- *   lock-step for now — same formula, same half-up rounding — and a later ADR will
- *   unify them into this single home. Until then, any change here MUST be mirrored
- *   in 06's gst.ts (and vice-versa), or the POS preview and the posted folio line
- *   will diverge.
+ *   06's `features/billing/domain/gst.ts` computes the folio/invoice GST WITH
+ *   this module's `computeLineTax` (unified 31 Dec 2026), so the POS preview,
+ *   the booking form and the posted folio line can never round differently.
  *
  * PLACE OF SUPPLY: for on-premise supplies (room, F&B, laundry, POS, …) the place
  * of supply is ALWAYS the property's own state (IGST Act §12(4)), so the split is
@@ -71,10 +67,34 @@ export function roundPaiseHalfUp(value: Decimal | number): number {
 }
 
 /**
+ * GST on one line at the FULL rate, rounded half-up ONCE (06 FR-19, client 31 Dec
+ * 2026). This is how OTAs (MakeMyTrip, Goibibo…) compute the tax on their
+ * vouchers — ₹2,652.59 × 5% = ₹132.63 — so our bill matches the voucher to the
+ * paisa. (Rounding CGST and SGST separately gave 66.31 + 66.31 = ₹132.62.)
+ */
+export function lineGstPaise(taxablePaise: number, rateBps: number): number {
+  return roundPaiseHalfUp(new Decimal(taxablePaise).times(rateBps).div(10_000));
+}
+
+/**
+ * Intra-state split of a line's GST: CGST = half rounded half-up, SGST = the rest,
+ * so CGST + SGST is always exactly the line's GST. With an odd paisa the two
+ * halves differ by ₹0.01 (66.32 + 66.31) — the total tax is what is exact.
+ */
+export function splitIntraStateGst(totalPaise: number): { cgstPaise: number; sgstPaise: number } {
+  const cgstPaise = roundPaiseHalfUp(new Decimal(totalPaise).div(2));
+  return { cgstPaise, sgstPaise: totalPaise - cgstPaise };
+}
+
+/** Taxable + its GST (rounded once) — the all-in price of a line. */
+export function grossWithGstPaise(taxablePaise: number, rateBps: number): number {
+  return taxablePaise + lineGstPaise(taxablePaise, rateBps);
+}
+
+/**
  * Split `taxablePaise` at `rateBps` into CGST/SGST (intra-state) or IGST
- * (inter-state), deciding by place of supply. Intra-state halves are rounded
- * HALF-UP INDEPENDENTLY — their sum may differ from a single rounding by ≤1
- * paisa; that is correct and matches 06 exactly (FR-4, business-rules.md §10).
+ * (inter-state), deciding by place of supply. The line's GST is rounded once and
+ * then split (see `lineGstPaise`); 06 uses this same function.
  */
 export function computeLineTax(
   taxablePaise: number,
@@ -82,16 +102,9 @@ export function computeLineTax(
   propertyState: string,
   placeOfSupplyState: string,
 ): GstBreakup {
-  const total = new Decimal(taxablePaise).times(rateBps).div(10_000);
-  if (placeOfSupplyState === propertyState) {
-    const half = total.div(2);
-    return {
-      cgstPaise: roundPaiseHalfUp(half),
-      sgstPaise: roundPaiseHalfUp(half),
-      igstPaise: 0,
-    };
-  }
-  return { cgstPaise: 0, sgstPaise: 0, igstPaise: roundPaiseHalfUp(total) };
+  const total = lineGstPaise(taxablePaise, rateBps);
+  if (placeOfSupplyState === propertyState) return { ...splitIntraStateGst(total), igstPaise: 0 };
+  return { cgstPaise: 0, sgstPaise: 0, igstPaise: total };
 }
 
 /** Convenience: split a POS line — always intra-state (CGST+SGST), never IGST. */

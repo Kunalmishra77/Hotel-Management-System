@@ -177,6 +177,11 @@ describe("preTaxRatePaise — what reception typed → the stored pre-tax rate",
     // ₹2,625 all-in at 5% → ₹2,500 taxable (2,500 + 125).
     expect(preTaxRatePaise(262_500, "inclusive")).toBe(250_000);
   });
+  it("backs the OTA voucher's per-night gross out to its exact room charge (31 Dec 2026)", () => {
+    // MakeMyTrip: ₹2,785.22 gross = ₹2,652.59 room + ₹132.63 tax; ₹2,503.89 = ₹2,384.66 + ₹119.23.
+    expect(preTaxRatePaise(278_522, "inclusive")).toBe(265_259);
+    expect(preTaxRatePaise(250_389, "inclusive")).toBe(238_466);
+  });
 
   it("round-trips: pre-tax + its OWN band's GST re-derives the entered all-in figure", () => {
     for (const allIn of [262_500, 236_250, 100_000, 787_500, 1_000_000, 2_360_000]) {

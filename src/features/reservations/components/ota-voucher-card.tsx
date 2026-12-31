@@ -7,6 +7,12 @@
  * TDS) and what it pays the property — and, for a MyBiz booking, the company the
  * GST bill is raised to. Money rows only reach users with report:view-financial
  * (the query blanks them otherwise).
+ *
+ * "Match bill to voucher" (06 FR-VM-1, client 31 Dec 2026): when the stay bills
+ * even a paisa different from the voucher, the OTA nights are re-priced to the
+ * voucher. It runs by itself right after a voucher is uploaded (for users who may
+ * change charges) and is also a button. The action comes from the page (billing
+ * owns it), so this module never imports billing.
  */
 import { Fragment, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -15,6 +21,9 @@ import { Button } from "@/components/ui/button";
 import { formatINR } from "@/lib/utils";
 import { attachOtaVoucher } from "../voucher-actions";
 import type { OtaVoucherView } from "../queries";
+
+type MatchResult = { changed: boolean; topUpPaise: number; billedGrossPaise: number; bills: { number: string; revision: number; totalPaise: number }[] };
+type MatchAction = (input: { reservationId: string }) => Promise<{ ok: true; data: MatchResult } | { ok: false; error: { message: string } }>;
 
 const P = { showPaise: true };
 const LABEL: Record<string, string> = { MAKEMYTRIP: "MakeMyTrip", GOIBIBO: "Goibibo" };
@@ -25,18 +34,34 @@ export function OtaVoucherCard({
   voucher,
   canAttach,
   billedGrossPaise,
+  matchAction,
 }: {
   reservationId: string;
   voucher: OtaVoucherView | null;
   canAttach: boolean;
   /** What this stay bills for the voucher's OTA nights (incl. GST), when known. */
   billedGrossPaise: number | null;
+  /** Billing's matchBillToVoucher, when the user may change charges; else null. */
+  matchAction: MatchAction | null;
 }) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+
+  const describe = (r: MatchResult): string => {
+    if (!r.changed) return "The bill already matches the voucher.";
+    const bills = r.bills.map((b) => `${b.number}${b.revision > 0 ? ` (revision ${b.revision})` : ""} = ${formatINR(b.totalPaise, P)}`).join(", ");
+    return `Bill matched to the voucher: ${formatINR(r.billedGrossPaise, P)}.${r.topUpPaise ? ` ${formatINR(r.topUpPaise, P)} added to the online payment (the voucher amount).` : ""}${bills ? ` Bill: ${bills}.` : " The bill is made with these figures at check-out."}`;
+  };
+
+  const match = async (): Promise<string | null> => {
+    if (!matchAction) return null;
+    const res = await matchAction({ reservationId });
+    if (!res.ok) { setError(res.error.message); return null; }
+    return describe(res.data);
+  };
 
   const upload = () => {
     const file = fileRef.current?.files?.[0];
@@ -48,8 +73,12 @@ export function OtaVoucherCard({
     setDone(null);
     start(async () => {
       const res = await attachOtaVoucher(fd);
-      if (res.ok) { setDone(`Voucher ${res.data.channelRef} attached.`); if (fileRef.current) fileRef.current.value = ""; router.refresh(); }
-      else setError(res.error.message);
+      if (!res.ok) { setError(res.error.message); return; }
+      if (fileRef.current) fileRef.current.value = "";
+      // The bill follows the voucher right away (client: "uploaded, but billing didn't change").
+      const matched = await match();
+      setDone(`Voucher ${res.data.channelRef} attached.${matched ? ` ${matched}` : ""}`);
+      router.refresh();
     });
   };
 
@@ -63,7 +92,16 @@ export function OtaVoucherCard({
         ["TDS (credited to you later)", d.tdsPaise],
       ]
     : [];
-  const mismatch = voucher && billedGrossPaise !== null && Math.abs(billedGrossPaise - voucher.grossPaise) > 100;
+  // Even a paisa counts: the bill must equal the voucher's gross (client, 31 Dec 2026).
+  const mismatch = !!voucher && billedGrossPaise !== null && billedGrossPaise > 0 && billedGrossPaise !== voucher.grossPaise;
+  const runMatch = () => {
+    setError(null);
+    setDone(null);
+    start(async () => {
+      const msg = await match();
+      if (msg) { setDone(msg); router.refresh(); }
+    });
+  };
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pb-6">
@@ -90,7 +128,8 @@ export function OtaVoucherCard({
             </dl>
             {mismatch ? (
               <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
-                This stay bills {formatINR(billedGrossPaise, P)} for the {label} nights, but the voucher says {formatINR(voucher.grossPaise, P)}. Use <b>Fix room rate</b> for the {label} nights so the bill matches the voucher.
+                This stay bills {formatINR(billedGrossPaise, P)} for the {label} nights, but the voucher says {formatINR(voucher.grossPaise, P)}.{" "}
+                {matchAction ? <>Press <b>Match bill to voucher</b> — the {label} nights are re-priced to the voucher and the bill is updated (same bill number).</> : <>Ask a manager to match the bill to the voucher.</>}
               </p>
             ) : null}
             {voucher.customer ? (
@@ -106,6 +145,11 @@ export function OtaVoucherCard({
           <p className="text-sm text-muted-foreground">Upload the {label === "OTA" ? "MakeMyTrip / Goibibo" : label} voucher PDF from the booking email. The stay then shows what the OTA keeps and pays you, and a MyBiz booking&apos;s company GST details fill the bill.</p>
         )}
 
+        {mismatch && matchAction ? (
+          <Button type="button" onClick={runMatch} disabled={pending} className="min-h-11" data-testid="ota-voucher-match">
+            {pending ? "Matching…" : "Match bill to voucher"}
+          </Button>
+        ) : null}
         {canAttach ? (
           <div className="flex flex-wrap items-center gap-2">
             <input ref={fileRef} type="file" accept="application/pdf,.pdf" className="max-w-full text-sm file:mr-2 file:min-h-11 file:rounded-md file:border file:bg-background file:px-3" data-testid="ota-voucher-file" aria-label="Voucher PDF" />

@@ -8,7 +8,8 @@ import { OtaVoucherCard } from "@/features/reservations/components/ota-voucher-c
 import { stateFromGstin } from "@/lib/gstin";
 import { can, hasPermission } from "@/lib/permissions";
 import { stayChannels } from "@/features/reservations/domain/stay-channels";
-import { getFolio } from "@/features/billing/queries";
+import { getFolio, otaNightsGrossPaise } from "@/features/billing/queries";
+import { matchBillToVoucher } from "@/features/billing/voucher-match-actions";
 import { getCompanyCredit } from "@/features/reservations/company-credit";
 import { listActiveAddOns } from "@/features/add-ons/queries";
 import { FolioScreen } from "@/features/billing/components/folio-screen";
@@ -59,7 +60,9 @@ export default async function FolioPage({ params }: { params: Promise<{ id: stri
   const VOUCHER_CHANNELS = new Set(["MAKEMYTRIP", "GOIBIBO"]);
   const voucherStay = !!voucher || VOUCHER_CHANNELS.has(reservation.source) || extensions.some((e) => VOUCHER_CHANNELS.has(e.source));
   const canAttachVoucher = can(user, "reservation:modify", folioRow.propertyId) || can(user, "reservation:create", folioRow.propertyId);
-  const billedGrossPaise = voucher ? (payouts.find((p) => p.source === voucher.source)?.grossPaise ?? null) : null;
+  // Everyone who sees the bill sees whether it matches the voucher (06 FR-VM-1).
+  const billedGrossPaise = voucher ? await otaNightsGrossPaise(user, id, voucher.source) : null;
+  const canMatchVoucher = can(user, "folio:charge", folioRow.propertyId);
   return (
     <>
       <FolioScreen
@@ -96,7 +99,7 @@ export default async function FolioPage({ params }: { params: Promise<{ id: stri
           arrivalGuaranteed: reservation.arrivalGuaranteed,
         }}
       />
-      {voucherStay ? <OtaVoucherCard reservationId={id} voucher={voucher} canAttach={canAttachVoucher} billedGrossPaise={billedGrossPaise} /> : null}
+      {voucherStay ? <OtaVoucherCard reservationId={id} voucher={voucher} canAttach={canAttachVoucher} billedGrossPaise={billedGrossPaise} matchAction={canMatchVoucher ? matchBillToVoucher : null} /> : null}
       <OtaPayoutCard payouts={payouts} />
     </>
   );

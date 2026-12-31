@@ -25,7 +25,7 @@ Roles per `rules/user-roles.md`. Money in paise; every figure reconciles to the 
 - **AC-3:** Given a ₹1,000 laundry charge on PROP-A at 18% (1800 bps), when posted, then a `FolioLine` stores amount 100000 paise, CGST 9000, SGST 9000 (each half-up, independent) with `placeOfSupplyState` = PROP-A's state, `FolioCharged` emitted + audited. (FR-4/19)
 - **AC-4:** Given **GST-MH (Maharashtra bill-to)**, when the same on-premise laundry charge posts, then it is still **CGST 9000 + SGST 9000, no IGST** — the place of supply for an on-premise service is the **property's state**, so a different bill-to state does **not** make it inter-state. (FR-4)
 - **AC-4b:** Given **ISS-1**, a rare genuine inter-state supply (place of supply ≠ property state), when the ₹1,000 charge posts, then IGST 18000, no CGST/SGST. (FR-4)
-- **AC-5:** Given a ₹1,000 charge at 12%, when the paisa rounds, then CGST and SGST are each rounded half-up independently and their sum matches the line tax. (FR-19)
+- **AC-5:** Given a ₹1,000 charge at 12%, when the paisa rounds, then the line GST is rounded half-up once and split CGST = half (half-up), SGST = remainder, so their sum always equals the line tax and an OTA voucher's per-night tax (e.g. ₹2,652.59 @5% → ₹132.63). (FR-19)
 
 ## US-3 — Discounts & reversals (append-only)
 - **AC-6:** Given U-REC applies a ₹500 discount within threshold, when posted, then a negative `DISCOUNT` line is written — **pre-tax by default** (reduces taxable value with negated proportional CGST/SGST; a financial-only discount instead carries zero tax); a ₹3,000 discount over threshold (`SecuritySettings.discountThresholdPaise`) without `folio:discount` is rejected; U-ACC with the permission succeeds + audited override. (FR-6)

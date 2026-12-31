@@ -3,12 +3,14 @@
  *
  * The place of supply — NOT the guest's bill-to state — decides intra vs inter.
  * `placeOfSupply()` resolves it (property state for on-premise supplies); then:
- *   place == property state  → CGST + SGST (each half of the rate, rounded
- *                              HALF-UP INDEPENDENTLY — their sum may differ from
- *                              a single rounding by ≤1 paisa; that is correct).
+ *   place == property state  → CGST + SGST: the line's GST at the full rate is
+ *                              rounded half-up ONCE, then split — CGST = half
+ *                              (half-up), SGST = the rest (client, 31 Dec 2026:
+ *                              bills must match the OTA voucher to the paisa).
  *   place != property state  → IGST (the full rate).
  */
 import Decimal from "decimal.js";
+import { computeLineTax, grossWithGstPaise } from "@/lib/tax";
 import { ROOM_TARIFF_BANDS, roomGstBps } from "@/lib/constants/gst";
 
 /** On-premise / point-of-consumption supplies: place of supply = property state. */
@@ -40,7 +42,7 @@ export type GstBreakup = { cgstPaise: number; sgstPaise: number; igstPaise: numb
 
 /**
  * Split `amountPaise` at `rateBps` into CGST/SGST or IGST by place of supply.
- * Intra-state halves are rounded independently (FR-19 / AC-5).
+ * GST is rounded once per line, then split (FR-19 / AC-5).
  */
 export function computeGst(
   amountPaise: number,
@@ -48,12 +50,7 @@ export function computeGst(
   propertyState: string,
   placeOfSupplyState: string,
 ): GstBreakup {
-  const total = new Decimal(amountPaise).times(rateBps).div(10_000);
-  if (placeOfSupplyState === propertyState) {
-    const half = total.div(2);
-    return { cgstPaise: roundPaiseHalfUp(half), sgstPaise: roundPaiseHalfUp(half), igstPaise: 0 };
-  }
-  return { cgstPaise: 0, sgstPaise: 0, igstPaise: roundPaiseHalfUp(total) };
+  return computeLineTax(amountPaise, rateBps, propertyState, placeOfSupplyState);
 }
 
 /**
@@ -73,15 +70,14 @@ export function preTaxRoomPaise(enteredPaise: number, gstMode: "inclusive" | "ex
 }
 
 /**
- * The pre-tax value nearest `candidate` whose total (+ CGST + SGST, each rounded
- * half-up) is EXACTLY the GST-inclusive figure entered — ₹2,400 incl. must bill
- * ₹2,400.00, not ₹2,399.99 (client, 17 Nov 2026). Falls back to `candidate`.
+ * The pre-tax value nearest `candidate` whose total (+ GST, rounded once) is
+ * EXACTLY the GST-inclusive figure entered — ₹2,400 incl. must bill ₹2,400.00,
+ * not ₹2,399.99 (client, 17 Nov 2026). Falls back to `candidate`.
  */
 export function exactInclusive(enteredPaise: number, bps: number, candidate: number): number {
   for (const delta of [0, 1, -1, 2, -2]) {
     const c = candidate + delta;
-    const half = roundPaiseHalfUp(new Decimal(c).times(bps).div(20_000));
-    if (c + 2 * half === enteredPaise) return c;
+    if (grossWithGstPaise(c, bps) === enteredPaise) return c;
   }
   return candidate;
 }

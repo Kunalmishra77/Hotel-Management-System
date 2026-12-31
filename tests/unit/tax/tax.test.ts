@@ -12,9 +12,10 @@ describe("computeLineTax (AC-3)", () => {
     expect(computeLineTax(30_000, 500, "Karnataka", "Karnataka")).toEqual({ cgstPaise: 750, sgstPaise: 750, igstPaise: 0 });
   });
 
-  it("halves are rounded HALF-UP independently (sum may exceed a single rounding)", () => {
-    // total = 1 paisa; half = 0.5 → rounds to 1 each → sum 2. This is correct.
-    expect(computeLineTax(100, 100, "Karnataka", "Karnataka")).toEqual({ cgstPaise: 1, sgstPaise: 1, igstPaise: 0 });
+  it("the line's GST is rounded once, then split — CGST + SGST is exactly that GST", () => {
+    // total = 1 paisa → CGST 1 (half-up), SGST 0. Never 2.
+    expect(computeLineTax(100, 100, "Karnataka", "Karnataka")).toEqual({ cgstPaise: 1, sgstPaise: 0, igstPaise: 0 });
+    expect(computeLineTax(265_259, 500, "Delhi", "Delhi")).toEqual({ cgstPaise: 6_632, sgstPaise: 6_631, igstPaise: 0 });
   });
 
   it("genuine inter-state supply → IGST (the branch POS never takes)", () => {

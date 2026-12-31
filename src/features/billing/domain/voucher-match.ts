@@ -1,0 +1,84 @@
+/**
+ * Match a stay's OTA nights to the uploaded OTA voucher — 06 FR-VM-1 (client,
+ * 31 Dec 2026: "MMT voucher uploaded but the bill is ₹8,355.63, the voucher says
+ * ₹8,355.66"). PURE.
+ *
+ * The voucher is the truth for an OTA stay: MakeMyTrip tells the property to bill
+ * the guest the voucher's "Property Gross Charges". So the plan:
+ *  1. each OTA night is re-priced to the voucher's room charge for that night
+ *     (the voucher total spread evenly; any paisa left over goes to the first
+ *     nights), re-posted only where the price or its GST actually changes;
+ *  2. a small "Round off" line on those nights (≤ ₹1, added at check-out to force
+ *     the bill to the typed payment) is reversed — the voucher figure needs none;
+ *  3. if the prepaid OTA payment was typed a few paise short (≤ ₹1), the
+ *     difference is recorded as received from the OTA, so the stay closes at ₹0.
+ */
+import { grossWithGstPaise } from "@/lib/tax";
+
+export type MatchNight = { id: string; businessDate: Date; quantity: number; unitPaise: number; amountPaise: number; gstPaise: number };
+export type MatchRoundOff = { id: string; grossPaise: number };
+export type VoucherFigures = { roomChargesPaise: number; taxPaise: number; grossPaise: number };
+
+export type VoucherMatchPlan = {
+  /** Nights to reverse + re-post at `unitPaise`. */
+  reprice: { id: string; unitPaise: number }[];
+  /** Round-off lines to reverse. */
+  reverseRoundOff: string[];
+  /** The OTA nights' gross after the plan (room + GST). */
+  projectedGrossPaise: number;
+  /** True when that equals the voucher's gross to the paisa. */
+  exact: boolean;
+  /** Change in the folio's total (after − before), paise. */
+  deltaPaise: number;
+};
+
+/** Largest gap a typed OTA payment / round-off may have from the voucher and still be auto-fixed. */
+export const MAX_PAISE_GAP = 100;
+
+/** Spread the voucher's room charges over the nights: equal, remainder on the first nights. */
+export function nightlyUnits(roomChargesPaise: number, nights: number): number[] {
+  if (nights <= 0) return [];
+  const base = Math.floor(roomChargesPaise / nights);
+  const rem = roomChargesPaise - base * nights;
+  return Array.from({ length: nights }, (_, i) => base + (i < rem ? 1 : 0));
+}
+
+export function planVoucherMatch(input: {
+  nights: MatchNight[];
+  roundOffs: MatchRoundOff[];
+  voucher: VoucherFigures;
+  /** GST rate (bps) for a room-night at `unitPaise` (tariff band). */
+  gstBpsFor: (unitPaise: number) => number;
+}): VoucherMatchPlan | { error: string } {
+  const nights = [...input.nights].sort((a, b) => a.businessDate.getTime() - b.businessDate.getTime());
+  if (nights.length === 0) return { error: "This stay has no room-nights for this OTA yet." };
+  if (nights.some((n) => n.quantity !== 1)) return { error: "This stay's room charges are not posted night by night — use Fix room rate." };
+  const units = nightlyUnits(input.voucher.roomChargesPaise, nights.length);
+  let projected = 0;
+  let before = 0;
+  const reprice: { id: string; unitPaise: number }[] = [];
+  nights.forEach((n, i) => {
+    const unit = units[i] ?? 0;
+    const gross = grossWithGstPaise(unit, input.gstBpsFor(unit));
+    projected += gross;
+    before += n.amountPaise + n.gstPaise;
+    if (n.unitPaise !== unit || n.amountPaise + n.gstPaise !== gross) reprice.push({ id: n.id, unitPaise: unit });
+  });
+  const small = input.roundOffs.filter((r) => Math.abs(r.grossPaise) <= MAX_PAISE_GAP);
+  const roundOffGross = small.reduce((s, r) => s + r.grossPaise, 0);
+  return {
+    reprice,
+    reverseRoundOff: small.map((r) => r.id),
+    projectedGrossPaise: projected,
+    exact: projected === input.voucher.grossPaise,
+    deltaPaise: projected - before - roundOffGross,
+  };
+}
+
+/**
+ * The few paise still owed after matching, when the prepaid OTA payment was typed
+ * short — recorded as received from the OTA. Null when nothing (or too much) is due.
+ */
+export function paymentTopUpPaise(balanceAfterPaise: number): number | null {
+  return balanceAfterPaise > 0 && balanceAfterPaise <= MAX_PAISE_GAP ? balanceAfterPaise : null;
+}
