@@ -27,6 +27,7 @@ export type BillPaymentRow = {
 };
 
 const CORRECTION = "CORRECTION:";
+const correctedId = (ref: string): string => ref.slice(CORRECTION.length).split(" ")[0] ?? "";
 
 /** A reference safe to print: the advance marker becomes words, any other internal marker is dropped. */
 export function printableReference(ref: string | null): string | null {
@@ -52,14 +53,15 @@ export function billPaymentRows(
 
   // Corrected originals + their correction refunds cancel out — drop both.
   const corrected = new Set(
-    payments.filter((p) => p.isRefund && p.reference?.startsWith(CORRECTION)).map((p) => p.reference!.slice(CORRECTION.length)),
+    // The marker is `CORRECTION:<paymentId> <reason>` — only the id up to the first space.
+    payments.filter((p) => p.isRefund && p.reference?.startsWith(CORRECTION)).map((p) => correctedId(p.reference!)),
   );
   const rows: BillPaymentRow[] = [];
   payments.forEach((p, i) => {
     const amt = amountFor.get(i) ?? 0;
     if (amt === 0) return;
     if (corrected.has(p.id)) return;
-    if (p.isRefund && p.reference?.startsWith(CORRECTION) && corrected.has(p.reference.slice(CORRECTION.length))) return;
+    if (p.isRefund && p.reference?.startsWith(CORRECTION) && corrected.has(correctedId(p.reference))) return;
     rows.push({ receivedAt: p.receivedAt, mode: p.mode, reference: printableReference(p.reference), amountPaise: amt, isRefund: p.isRefund });
   });
   return rows.sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime());

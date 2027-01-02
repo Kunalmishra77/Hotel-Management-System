@@ -12,6 +12,13 @@
  *     the bill to the typed payment) is reversed — the voucher figure needs none;
  *  3. if the prepaid OTA payment was typed a few paise short (≤ ₹1), the
  *     difference is recorded as received from the OTA, so the stay closes at ₹0.
+ *
+ * Nights priced differently by the OTA (client, 2 Jan 2027 — an MMT stay,
+ * 3 × ₹2,425.16 + 1 × ₹2,552.80, GST ₹491.42): an even spread
+ * (4 × ₹2,457.07) gives GST ₹491.40 because GST is rounded per night, so the
+ * match refused. The spread is now nudged a few paise between nights until the
+ * GST total equals the voucher's "Property Taxes" too (`voucherNightlyUnits`) —
+ * room total, GST and gross then all equal the voucher to the paisa.
  */
 import { grossWithGstPaise } from "@/lib/tax";
 import { activeLines, type LedgerLine } from "./reversal";
@@ -45,6 +52,39 @@ export function nightlyUnits(roomChargesPaise: number, nights: number): number[]
   return Array.from({ length: nights }, (_, i) => base + (i < rem ? 1 : 0));
 }
 
+/**
+ * Nightly room charges that add up to the voucher's room charges AND whose
+ * per-night GST adds up to the voucher's taxes. Starts from the even spread and
+ * moves the fewest paise between nights, one GST paisa at a time. Returns the
+ * even spread unchanged when it already matches, or when no nudge can reach the
+ * voucher's taxes (the caller then reports the mismatch).
+ */
+export function voucherNightlyUnits(roomChargesPaise: number, taxPaise: number, nights: number, gstFor: (unitPaise: number) => number): number[] {
+  const units = nightlyUnits(roomChargesPaise, nights);
+  const tax = () => units.reduce((s, u) => s + gstFor(u), 0);
+  // Each step changes the GST total by exactly one paisa; at most ~n/2 steps are possible.
+  for (let step = 0; step < nights * 2 && tax() !== taxPaise; step++) {
+    const want = taxPaise > tax() ? 1 : -1;
+    let moved = false;
+    for (let d = 1; d <= 400 && !moved; d++) {
+      for (let i = 0; i < units.length && !moved; i++) {
+        for (let j = 0; j < units.length && !moved; j++) {
+          const a = units[i] ?? 0;
+          const b = units[j] ?? 0;
+          if (i === j || b - d <= 0) continue;
+          if (gstFor(a + d) + gstFor(b - d) - gstFor(a) - gstFor(b) === want) {
+            units[i] = a + d;
+            units[j] = b - d;
+            moved = true;
+          }
+        }
+      }
+    }
+    if (!moved) break;
+  }
+  return units;
+}
+
 export function planVoucherMatch(input: {
   nights: MatchNight[];
   roundOffs: MatchRoundOff[];
@@ -55,7 +95,8 @@ export function planVoucherMatch(input: {
   const nights = [...input.nights].sort((a, b) => a.businessDate.getTime() - b.businessDate.getTime());
   if (nights.length === 0) return { error: "This stay has no room-nights for this OTA yet." };
   if (nights.some((n) => n.quantity !== 1)) return { error: "This stay's room charges are not posted night by night — use Fix room rate." };
-  const units = nightlyUnits(input.voucher.roomChargesPaise, nights.length);
+  const gstOf = (unit: number) => grossWithGstPaise(unit, input.gstBpsFor(unit)) - unit;
+  const units = voucherNightlyUnits(input.voucher.roomChargesPaise, input.voucher.taxPaise, nights.length, gstOf);
   let projected = 0;
   let before = 0;
   const reprice: { id: string; unitPaise: number }[] = [];
@@ -83,6 +124,23 @@ export function planVoucherMatch(input: {
  */
 export function paymentTopUpPaise(balanceAfterPaise: number): number | null {
   return balanceAfterPaise > 0 && balanceAfterPaise <= MAX_PAISE_GAP ? balanceAfterPaise : null;
+}
+
+export type PaiseAdjustment = { id: string; amountPaise: number; reference: string | null };
+
+/**
+ * Paise payments typed by hand to close the old mismatch (a 2 Jan 2027 MMT stay: "Online
+ * ₹0.03" at check-out) become an OVERPAYMENT once the bill matches the voucher.
+ * When matching leaves a small credit (≤ ₹1), those tiny payments (≤ ₹1 each,
+ * never the stay's first/OTA payment, never a "voucher difference" we posted)
+ * are reversed; whatever is then still short is topped up as the voucher
+ * difference. Nothing is reversed when there is no credit to explain.
+ */
+export function paiseAdjustmentsToReverse(balanceAfterPaise: number, tiny: readonly PaiseAdjustment[]): string[] {
+  if (balanceAfterPaise >= 0 || -balanceAfterPaise > MAX_PAISE_GAP) return [];
+  return tiny
+    .filter((p) => p.amountPaise > 0 && p.amountPaise <= MAX_PAISE_GAP && !/voucher difference/i.test(p.reference ?? ""))
+    .map((p) => p.id);
 }
 
 const ROUND_OFF = /^round[ -]?off/i;

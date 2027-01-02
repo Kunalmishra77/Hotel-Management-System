@@ -1,6 +1,7 @@
 /** 06 FR-VM-1 — match an OTA stay's bill to the uploaded voucher (client, 31 Dec 2026). */
 import { describe, expect, it } from "vitest";
-import { nightlyUnits, paymentTopUpPaise, planVoucherMatch, voucherLines } from "@/features/billing/domain/voucher-match";
+import { nightlyUnits, paiseAdjustmentsToReverse, paymentTopUpPaise, planVoucherMatch, voucherLines, voucherNightlyUnits } from "@/features/billing/domain/voucher-match";
+import { grossWithGstPaise } from "@/lib/tax";
 
 const d = (s: string) => new Date(`${s}T00:00:00Z`);
 const bps = () => 500;
@@ -95,5 +96,39 @@ describe("voucherLines — which lines a voucher speaks for", () => {
     const v = voucherLines(lines, { bookingSource: "BOOKING_COM", extensions: [] }, "BOOKING_COM");
     expect(v.nights.map((l) => l.id)).toEqual(["n1"]);
     expect(v.roundOffs.map((l) => l.id)).toEqual(["r"]);
+  });
+});
+
+describe("nights priced differently by the OTA (client, 2 Jan 2027 — T-VM-5)", () => {
+  // MMT voucher: 3 × ₹2,425.16 + ₹2,552.80 = ₹9,828.28, GST per night 121.26×3 + 127.64 = ₹491.42, gross ₹10,319.70.
+  const gstOf = (u: number) => grossWithGstPaise(u, 500) - u;
+  const voucher = { roomChargesPaise: 982_828, taxPaise: 49_142, grossPaise: 1_031_970 };
+
+  it("an even spread can't reach the voucher's GST — the nudged spread does, to the paisa", () => {
+    expect(nightlyUnits(982_828, 4).reduce((s, u) => s + gstOf(u), 0)).toBe(49_140);
+    const units = voucherNightlyUnits(982_828, 49_142, 4, gstOf);
+    expect(units.reduce((s, u) => s + u, 0)).toBe(982_828);
+    expect(units.reduce((s, u) => s + gstOf(u), 0)).toBe(49_142);
+    // Only a few paise move between nights.
+    for (const u of units) expect(Math.abs(u - 245_707)).toBeLessThan(50);
+  });
+
+  it("the stay billed 4 × ₹2,457.07 at the old CGST=SGST split (₹10,319.72) now matches the voucher (₹10,319.70)", () => {
+    const nights = ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"].map((n, i) => ({ id: `n${i}`, businessDate: d(n), quantity: 1, unitPaise: 245_707, amountPaise: 245_707, gstPaise: 12_286 }));
+    const plan = planVoucherMatch({ nights, roundOffs: [], voucher, gstBpsFor: bps });
+    expect(plan).toMatchObject({ exact: true, projectedGrossPaise: 1_031_970, deltaPaise: -2 });
+  });
+
+  it("the hand-typed ₹0.03 becomes an overpayment: reversed, then ₹0.01 topped up as the voucher difference", () => {
+    // Paid 10,319.69 (OTA) + 0.03 (typed at check-out); bill after matching 10,319.70 → credit 0.02.
+    const rev = paiseAdjustmentsToReverse(-2, [{ id: "p3", amountPaise: 3, reference: null }]);
+    expect(rev).toEqual(["p3"]);
+    expect(paymentTopUpPaise(-2 + 3)).toBe(1);
+  });
+
+  it("never reverses anything without a small credit, a big payment, or our own voucher difference", () => {
+    expect(paiseAdjustmentsToReverse(0, [{ id: "a", amountPaise: 3, reference: null }])).toEqual([]);
+    expect(paiseAdjustmentsToReverse(-500, [{ id: "a", amountPaise: 3, reference: null }])).toEqual([]);
+    expect(paiseAdjustmentsToReverse(-2, [{ id: "a", amountPaise: 50_000, reference: null }, { id: "b", amountPaise: 1, reference: "NH1 voucher difference" }])).toEqual([]);
   });
 });

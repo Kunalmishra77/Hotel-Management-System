@@ -35,6 +35,20 @@ describe("bill payments table (FR-8b)", () => {
     expect(rows.map((r) => [r.mode, r.amountPaise])).toEqual([["UPI", 285_000]]);
   });
 
+  it("a correction that carries a reason (as the app writes it) still cancels its payment", () => {
+    const rows = billPaymentRows(
+      [
+        pay("ota", "2026-12-28", "ONLINE", 1_031_969),
+        pay("p3", "2027-01-01", "ONLINE", 3),
+        pay("c3", "2027-01-01", "ONLINE", 3, "CORRECTION:p3 paise adjustment — bill matched to voucher NH1", true),
+        pay("top", "2026-12-28", "ONLINE", 1, "NH1 voucher difference"),
+      ],
+      null,
+    );
+    expect(rows.map((r) => r.amountPaise)).toEqual([1_031_969, 1]);
+    expect(total(rows)).toBe(1_031_970);
+  });
+
   it("internal markers are never printed", () => {
     expect(printableReference("ADVANCE:res_123")).toBe("Advance at booking");
     expect(printableReference("CORRECTION:abc")).toBeNull();

@@ -20,7 +20,7 @@ import { computeGst, placeOfSupply } from "./domain/gst";
 import { dateKey, nextRoomRevision } from "./domain/reversal";
 import { partOfSource, type PartContext } from "./domain/bill-parts";
 import { folioBalance } from "./domain/balance";
-import { paymentTopUpPaise, planVoucherMatch, voucherLines } from "./domain/voucher-match";
+import { paiseAdjustmentsToReverse, paymentTopUpPaise, planVoucherMatch, voucherLines } from "./domain/voucher-match";
 import { billingDb, loadFolioContext, withBillingContext } from "./internal";
 import { autoIssueInvoiceOnCheckout } from "./invoice-checkout";
 
@@ -54,7 +54,7 @@ export async function matchBillToVoucher(input: unknown): Promise<Result<Voucher
         lines: {
           select: { id: true, type: true, description: true, quantity: true, unitPaise: true, amountPaise: true, taxRateBps: true, cgstPaise: true, sgstPaise: true, igstPaise: true, hsnSac: true, placeOfSupplyState: true, reversalOfId: true, businessDate: true, revision: true },
         },
-        payments: { select: { mode: true, amountPaise: true, isRefund: true, receivedAt: true } },
+        payments: { select: { id: true, mode: true, amountPaise: true, isRefund: true, receivedAt: true, reference: true } },
         reservation: { select: { status: true, source: true, extensions: { select: { fromDate: true, toDate: true, source: true } } } },
       },
     });
@@ -80,13 +80,20 @@ export async function matchBillToVoucher(input: unknown): Promise<Result<Voucher
     }
 
     const balanceBefore = Number(folioBalance(folio.lines, folio.payments));
-    const topUp = paymentTopUpPaise(balanceBefore + p.deltaPaise);
     const otaPayment = folio.payments.filter((x) => !x.isRefund).sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime())[0];
+    // Paise typed by hand to close the old mismatch become an overpayment once the
+    // bill matches: reverse them (append-only CORRECTION rows), then top up the rest.
+    const corrected = new Set(folio.payments.filter((x) => x.isRefund && x.reference?.startsWith("CORRECTION:")).map((x) => x.reference?.slice(11).split(" ")[0]));
+    const tiny = folio.payments.filter((x) => !x.isRefund && x.id !== otaPayment?.id && !corrected.has(x.id));
+    const reversePayIds = paiseAdjustmentsToReverse(balanceBefore + p.deltaPaise, tiny.map((x) => ({ id: x.id, amountPaise: Number(x.amountPaise), reference: x.reference })));
+    const reversePays = tiny.filter((x) => reversePayIds.includes(x.id));
+    const reversedPaise = reversePays.reduce((s, x) => s + Number(x.amountPaise), 0);
+    const topUp = paymentTopUpPaise(balanceBefore + p.deltaPaise + reversedPaise);
     const repriceById = new Map(p.reprice.map((r) => [r.id, r.unitPaise]));
     const toReverse = ota.filter((l) => repriceById.has(l.id) || p.reverseRoundOff.includes(l.id));
     const pos = placeOfSupply("ROOM", ctx.propertyState, ctx.billToState);
 
-    if (toReverse.length > 0 || topUp) {
+    if (toReverse.length > 0 || topUp || reversePays.length > 0) {
       await withBillingContext(user, () =>
         client.$transaction(async (tx) => {
           if (toReverse.length) {
@@ -119,6 +126,16 @@ export async function matchBillToVoucher(input: unknown): Promise<Result<Voucher
               }),
             });
           }
+          for (const x of reversePays) {
+            await tx.payment.create({
+              data: {
+                propertyId: ctx.propertyId, folioId: folio.id, mode: x.mode, amountPaise: x.amountPaise,
+                reference: `CORRECTION:${x.id} paise adjustment — bill matched to voucher ${voucher.channelRef}`.slice(0, 190),
+                isRefund: true, receivedAt: x.receivedAt, receivedById: user.userId,
+              },
+            });
+            await emitEvent(tx, { type: "PaymentCorrected", aggregateId: folio.id, propertyId: ctx.propertyId, payload: { folioId: folio.id, paymentId: x.id, newPaymentId: null, from: { mode: x.mode, amountPaise: Number(x.amountPaise) }, to: null, voucherMatch: true } });
+          }
           if (topUp) {
             // The guest paid the OTA the voucher amount; the typed payment was a few paise short.
             await tx.payment.create({
@@ -137,7 +154,7 @@ export async function matchBillToVoucher(input: unknown): Promise<Result<Voucher
           await writeAudit(tx, {
             action: "folio:correct-rate", entityType: "Folio", entityId: folio.id, propertyId: ctx.propertyId,
             reason: `matched to OTA voucher ${voucher.channelRef}`,
-            after: { voucherGrossPaise: voucher.grossPaise, nightsRepriced: nights.length, roundOffsReversed: p.reverseRoundOff.length, topUpPaise: topUp ?? 0, nights: nights.map((l) => dateKey(l.businessDate)) },
+            after: { voucherGrossPaise: voucher.grossPaise, nightsRepriced: nights.length, roundOffsReversed: p.reverseRoundOff.length, topUpPaise: topUp ?? 0, paiseAdjustmentsReversed: reversedPaise, nights: nights.map((l) => dateKey(l.businessDate)) },
           });
         }),
       );
@@ -157,7 +174,7 @@ export async function matchBillToVoucher(input: unknown): Promise<Result<Voucher
       orderBy: { issuedAt: "asc" },
     });
     return {
-      changed: toReverse.length > 0 || !!topUp,
+      changed: toReverse.length > 0 || !!topUp || reversePays.length > 0,
       nightsRepriced: p.reprice.length,
       roundOffsReversed: p.reverseRoundOff.length,
       topUpPaise: topUp ?? 0,
