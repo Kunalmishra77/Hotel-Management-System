@@ -65,3 +65,6 @@ changes share by client/
 
 # Client-facing exports (guest names) — share directly, never commit
 client-share/
+
+# One-off data reports (may hold guest data) — never commit
+/*.csv
