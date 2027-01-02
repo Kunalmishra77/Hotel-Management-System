@@ -89,3 +89,6 @@ Ordered, small, test-first for domain. Each ends at `rules/definition-of-done.md
 
 ## Addendum 2026-12-31 — attention flag resolves
 - [x] T-NA-1: clear `needsAttention` on check-in (`lifecycle-actions`) and on room assign / move / modify (`move-actions`); one-off cleanup of the stale flag on BK-AKV7L13E (FR-14).
+
+## Addendum 2027-01-02 — one check-out date, both ways
+- [x] T-SH-2: `domain/checkout-change.ts` (`checkOutChange`, `earliestCheckOut`); `components/extend-stay-card.tsx` calls `shortenStay` for an earlier date (min = today), hides rate/channel/payment then; `shorten-stay-card.tsx` removed from the booking page (FR-SH-2). Test: unit `checkout-change.test.ts`.

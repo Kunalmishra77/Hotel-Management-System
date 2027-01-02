@@ -23,15 +23,25 @@
  * checks the new date as it is picked, names the booking(s) holding the room
  * (with links), and offers the free rooms so the extra nights go into another
  * room in one step — before, Extend refused and Move refused too.
+ *
+ * Both ways for an in-house guest (client, 2 Jan 2027): the date picker takes
+ * ANY date from today on. Earlier than the booked check-out shortens the stay
+ * (`shortenStay`: unused nights reversed, room free from that date, guest stays
+ * checked in); later extends it as above. Before today is refused — a guest who
+ * is leaving right now is checked out with Check out. This replaced the
+ * separate "Leaving earlier" card, which staff didn't find.
  */
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { CalendarPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { extendStay } from "../move-actions";
+import { shortenStay } from "../shorten-actions";
+import { checkOutChange, earliestCheckOut } from "../domain/checkout-change";
 import { formatINR } from "@/lib/utils";
 import { PaymentModeSelect } from "@/components/forms/payment-mode-select";
 import { SOURCE_OPTIONS, sourceOptionLabel } from "../source-options";
@@ -40,11 +50,16 @@ import { getExtensionOptions, type ExtensionOptions } from "../extension-actions
 export function ExtendStayCard({
   reservationId,
   checkOutDate,
+  checkInDate,
+  inHouse = false,
   currentRatePaise,
   bookingSource,
 }: {
   reservationId: string;
   checkOutDate: string;
+  /** With `inHouse`: the check-out can also move EARLIER (from today on). */
+  checkInDate?: string;
+  inHouse?: boolean;
   currentRatePaise?: number;
   /** The booking's own channel — an extension on a different one needs its own rate. */
   bookingSource?: string;
@@ -53,6 +68,13 @@ export function ExtendStayCard({
   // guest leaves tomorrow, and picking the current check-out itself did nothing.
   const nextDay = new Date(Date.parse(`${checkOutDate}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
   const [date, setDate] = useState(nextDay);
+  const router = useRouter();
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const canShorten = inHouse && !!checkInDate;
+  const range = { inHouse: canShorten, checkInDate: checkInDate ?? checkOutDate, checkOutDate, today };
+  const minDate = earliestCheckOut(range);
+  const change = checkOutChange({ ...range, date });
+  const shortening = change.mode === "shorten";
   const [rate, setRate] = useState("");
   const [gstMode, setGstMode] = useState<"inclusive" | "exclusive">("exclusive");
   const [payment, setPayment] = useState<"due" | "paid">("due");
@@ -80,13 +102,11 @@ export function ExtendStayCard({
   // direct offer at the desk) — "same as now" carried the OTA rate onto Anand
   // Agarwal's direct night (17 Nov 2026), so the rate must be typed then.
   const channelChanged = !!bookingSource && source !== bookingSource;
-  const blocker = !date
-    ? "Pick the new check-out date."
+  const blocker = change.mode !== "extend"
+    ? change.blocker
     : channelChanged && !(Number(rate) > 0)
       ? "These nights are on a different channel from the booking — type their nightly rate (and pick GST included / on top)."
-    : date <= checkOutDate
-      ? `The new check-out must be after the current one (${fmt(checkOutDate)}) — e.g. ${fmt(nextDay)} for one more night.`
-      : roomBlocked && options.isGroup
+    : roomBlocked && options.isGroup
         ? "One of this booking's rooms is taken for those nights. Move that room first, then extend."
       : roomBlocked && options.freeRooms.length === 0
         ? "No room is free for those nights. Free the room (move the other booking) or pick an earlier date."
@@ -105,6 +125,14 @@ export function ExtendStayCard({
     setError(null);
     setDone(null);
     start(async () => {
+      if (shortening) {
+        const sr = await shortenStay({ reservationId, newCheckOutDate: date });
+        if (!sr.ok) { setError(sr.error.message || "Couldn't change the check-out."); return; }
+        setDone(`✔ Check-out moved to ${fmt(sr.data.checkOutDate)}. ${sr.data.reversedNights} night(s) taken off the bill; the room is free from that date. Press Check out on the day the guest leaves.`);
+        setDate(new Date(Date.parse(`${sr.data.checkOutDate}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10));
+        router.refresh();
+        return;
+      }
       const res = await extendStay({
         reservationId,
         newCheckOutDate: date,
@@ -116,7 +144,7 @@ export function ExtendStayCard({
       });
       if (!res.ok) { setError(res.error.message); return; }
       const movedTo = roomBlocked ? options.freeRooms.find((x) => x.id === intoRoom)?.number : undefined;
-      setDone(movedTo ? `${date} (extra nights in room ${movedTo})` : date);
+      setDone(`✔ Stay extended to ${movedTo ? `${date} (extra nights in room ${movedTo})` : date}.`);
       setRate("");
       setDate(new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10));
       setPayment("due");
@@ -130,12 +158,14 @@ export function ExtendStayCard({
     <Card className="mt-4">
       <CardHeader className="pb-2">
         <CardTitle className="flex items-center gap-2 text-base [&_svg]:size-4 [&_svg]:text-primary">
-          <CalendarPlus /> Extend stay
+          <CalendarPlus /> {canShorten ? "Change check-out date" : "Extend stay"}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
         <p className="text-sm text-muted-foreground">
-          Guest staying longer than booked? Set the new check-out date — the room is held for the extra nights and the extra nights are billed.
+          {canShorten
+            ? <>Staying longer, or leaving sooner? Pick the new check-out — any date from today on. A later date holds the room and bills the extra nights; an earlier date takes the unused nights off the bill and frees the room (the guest stays checked in).</>
+            : <>Guest staying longer than booked? Set the new check-out date — the room is held for the extra nights and the extra nights are billed.</>}
           {typeof currentRatePaise === "number" && (
             <> Current rate: <span className="font-medium text-foreground">{formatINR(currentRatePaise)}/night</span> (pre-tax).</>
           )}
@@ -143,20 +173,22 @@ export function ExtendStayCard({
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1.5">
             <Label htmlFor="extend-date">New check-out date</Label>
-            <Input id="extend-date" type="date" min={checkOutDate} value={date} onChange={(e) => setDate(e.target.value)} data-testid="extend-date" />
+            <Input id="extend-date" type="date" min={minDate} value={date} onChange={(e) => setDate(e.target.value)} data-testid="extend-date" />
           </div>
-          <div className="space-y-1.5">
+          {!shortening && <div className="space-y-1.5">
             <Label htmlFor="extend-source">Extra nights booked via</Label>
             <select id="extend-source" value={source} onChange={(e) => setSource(e.target.value)} className="h-10 w-48 rounded-md border border-input bg-background px-3 text-sm" data-testid="extend-source">
               {SOURCE_OPTIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
             </select>
-          </div>
-          <div className="space-y-1.5">
+          </div>}
+          {!shortening && <div className="space-y-1.5">
             <Label htmlFor="extend-rate">Rate / night for the extra nights (₹)</Label>
             <Input id="extend-rate" type="number" inputMode="decimal" step="0.01" min={0} value={rate} onChange={(e) => setRate(e.target.value)} placeholder="same as now" className="w-52" data-testid="extend-rate" />
-          </div>
+          </div>}
           <Button type="button" onClick={submit} disabled={pending || !!blocker} data-testid="extend-submit">
-            {pending ? "Extending…" : "Extend stay"}
+            {shortening
+              ? (pending ? "Saving…" : `Move check-out to ${fmt(date)} (${change.nightsOff} night${change.nightsOff === 1 ? "" : "s"} off)`)
+              : (pending ? "Extending…" : "Extend stay")}
           </Button>
         </div>
         {roomBlocked && (
@@ -185,7 +217,7 @@ export function ExtendStayCard({
             )}
           </div>
         )}
-        {rate !== "" && Number(rate) > 0 && (
+        {!shortening && rate !== "" && Number(rate) > 0 && (
           <div className="flex flex-wrap gap-4 text-sm">
             <label className="flex items-center gap-2">
               <input type="radio" name="extend-gst" value="exclusive" checked={gstMode === "exclusive"} onChange={() => setGstMode("exclusive")} data-testid="extend-gst-exclusive" />
@@ -197,6 +229,11 @@ export function ExtendStayCard({
             </label>
           </div>
         )}
+        {shortening ? (
+          <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-sm" data-testid="extend-shorten-note">
+            The guest leaves on <strong>{fmt(date)}</strong> instead of {fmt(checkOutDate)}: {change.nightsOff} night{change.nightsOff === 1 ? "" : "s"} come off the bill and the room can be sold from {fmt(date)}. The guest stays checked in — press Check out when they leave.
+          </p>
+        ) : <>
         <div className="space-y-2 rounded-md border p-3" data-testid="extend-payment">
           <p className="text-sm font-medium">Payment for the extra nights</p>
           <div className="flex flex-wrap gap-4 text-sm">
@@ -225,9 +262,10 @@ export function ExtendStayCard({
         <p className="text-xs text-muted-foreground">
           A new rate applies to the added nights and to the rest of the stay. Nights already billed keep the rate they were agreed at — use “Edit room rate” to change those.
         </p>
+        </>}
         {blocker && !pending && <p className="text-sm text-amber-700 dark:text-amber-400" data-testid="extend-blocker">{blocker}</p>}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        {done && <p className="rounded-md border border-emerald-600/30 bg-emerald-500/10 p-2 text-sm text-emerald-700 dark:text-emerald-400" data-testid="extend-done">✔ Stay extended to {done}.</p>}
+        {done && <p className="rounded-md border border-emerald-600/30 bg-emerald-500/10 p-2 text-sm text-emerald-700 dark:text-emerald-400" data-testid="extend-done">{done}</p>}
       </CardContent>
     </Card>
   );

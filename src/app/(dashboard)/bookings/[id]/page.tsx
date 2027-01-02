@@ -19,7 +19,6 @@ import { PendingInfoCard } from "@/features/reservations/components/pending-info
 import { ConfirmBookingButton } from "@/features/reservations/components/confirm-booking-button";
 import { ReservationGuestsCard } from "@/features/reservations/components/reservation-guests-card";
 import { ExtendStayCard } from "@/features/reservations/components/extend-stay-card";
-import { ShortenStayCard } from "@/features/reservations/components/shorten-stay-card";
 import { SwapRoomCard } from "@/features/reservations/components/swap-room-card";
 import { EditRoomRateCard } from "@/features/reservations/components/edit-room-rate-card";
 import { BOOKING_SOURCE_LABEL } from "@/lib/constants/company";
@@ -274,14 +273,11 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
           ) : null}
 
           {(r.status === "IN_HOUSE" || r.status === "CONFIRMED") && canManageGuests && !r.externalHotelName && r.roomNumbers.length > 0 ? (
-            <ExtendStayCard reservationId={r.id} checkOutDate={r.checkOutDate.toISOString().slice(0, 10)} currentRatePaise={billFolio?.billedRatePaise ?? r.ratePaise} bookingSource={r.source} />
+            <ExtendStayCard reservationId={r.id} checkOutDate={r.checkOutDate.toISOString().slice(0, 10)} checkInDate={r.checkInDate.toISOString().slice(0, 10)} inHouse={r.status === "IN_HOUSE"} currentRatePaise={billFolio?.billedRatePaise ?? r.ratePaise} bookingSource={r.source} />
           ) : null}
 
-          {/* In-house guest leaving before the booked date: move the check-out now so
-              the room is sellable for the unused nights (client, 15 Nov 2026). */}
-          {r.status === "IN_HOUSE" && canManageGuests && !r.externalHotelName && r.roomNumbers.length > 0 ? (
-            <ShortenStayCard reservationId={r.id} checkInDate={r.checkInDate.toISOString().slice(0, 10)} checkOutDate={r.checkOutDate.toISOString().slice(0, 10)} />
-          ) : null}
+          {/* The card above also moves an in-house check-out EARLIER (any date from
+              today on) — the old separate "Leaving earlier" card (client, 2 Jan 2027). */}
 
           {/* A not-yet-arrived guest can swap rooms (whole unit, like for like) with
               another booking that isn't in-house — any property. */}
